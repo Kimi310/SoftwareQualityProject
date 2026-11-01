@@ -1,6 +1,9 @@
+import { useNavigate } from 'react-router-dom';
 import './LoginPage.css'
 
 export function LoginPage() {
+  const navigate = useNavigate();
+  
   return (
     <>
       <div className="login-page">
@@ -17,7 +20,11 @@ export function LoginPage() {
             <span className="header-right">Control</span>
           </header>
           <div className="login-frame">
-            <form className="login-form" onSubmit={(e) => e.preventDefault()}>
+            <form className="login-form" onSubmit={(e) => {
+              e.preventDefault()
+              //just until real auth is setup
+              navigate('/')
+            }}>
               <div className="form-group">
                 <label htmlFor="email">Email</label>
                 <input
@@ -43,7 +50,9 @@ export function LoginPage() {
                   <input type="checkbox" name="remember" />
                   <span>Remember me</span>
                 </label>
+                
                 <a href="#" className="forgot-link">Forgot password?</a>
+                {/* replace above later with <Link to="/forgot-password"> */}
               </div>
               <button type="submit" className="submit-btn">Sign In</button>
             </form>

@@ -1,7 +1,13 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Api.Services;
 
-public record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+public record WeatherForecast(
+    [property: Required] DateOnly Date,
+    [property: Required] int TemperatureC,
+    string? Summary)
 {
+    [Required]
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
 }
 
@@ -18,13 +24,12 @@ public sealed class WeatherForecastService(ILogger<WeatherForecastService> logge
     public WeatherForecast[] GetForecast()
     {
         const int days = 5;
-        logger.LogInformation("Generating {Days}-day forecast", days);
+        logger.LogInformation(message: $"Generating {{Days}}-day forecast", days);
 
-        return Enumerable.Range(1, days).Select(index =>
+        return [.. Enumerable.Range(1, days).Select(index =>
             new WeatherForecast(
                 DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
                 Random.Shared.Next(-20, 55),
-                Summaries[Random.Shared.Next(Summaries.Length)]))
-            .ToArray();
+                Summaries[Random.Shared.Next(Summaries.Length)]))];
     }
 }

@@ -61,7 +61,9 @@ app.UseCors("ReactDev");
 
 app.MapHealthChecks("/health");
 
-app.MapGet("/weatherforecast", (IWeatherForecastService service) => service.GetForecast())
-    .WithName("GetWeatherForecast");
+app.MapGet("/weatherforecast", (IWeatherForecastService s) => s.GetForecast())
+   .WithName("GetWeatherForecast")
+   .Produces<WeatherForecast[]>()
+   .ProducesProblem(StatusCodes.Status500InternalServerError);
 
 app.Run();
