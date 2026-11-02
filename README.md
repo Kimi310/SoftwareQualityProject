@@ -7,7 +7,7 @@
 
 - Git
 - Node.js 18 or newer
-- .NET SDK 8 or newer
+- .NET SDK 10 or newer
 - Docker Desktop
 
 ## Setup
@@ -27,13 +27,19 @@ The frontend runs on http://localhost:5173
 
 ### Backend
 
-In a second terminal:
+Start the database below first. In a second PowerShell terminal, replace
+`YOUR_DATABASE_PASSWORD` with the password from `.env`:
 
     cd backend/Api
     dotnet restore
+    $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=vulnerability_management;Username=vms;Password=YOUR_DATABASE_PASSWORD"
     dotnet run
 
 The port is listed in backend/Api/Properties/launchSettings.json
+
+Use the database name, user, and port from `.env` if you changed the defaults.
+`AppDbContext` is registered for dependency injection; entity classes are in
+`backend\Api\Entities`. Table creation is still handled by Docker's SQL script.
 
 ### Database
 
