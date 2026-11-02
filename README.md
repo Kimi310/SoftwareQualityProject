@@ -41,7 +41,7 @@ Use the database name, user, and port from `.env` if you changed the defaults.
 `AppDbContext` is registered for dependency injection; entity classes are in
 `backend\Api\Entities`. Table creation is still handled by Docker's SQL script.
 
-### Database
+### Database and API with Docker
 
 With Docker Desktop running, from the repository root in PowerShell:
 
@@ -51,6 +51,11 @@ With Docker Desktop running, from the repository root in PowerShell:
 
 PostgreSQL runs on localhost:5432. Tables are created when the database is first
 initialized, and data is kept between runs.
+The API runs on http://localhost:8080, with Swagger at http://localhost:8080/swagger
+and a database health check at http://localhost:8080/health.
+
+To run the backend locally instead, start only PostgreSQL with
+`docker compose up --build -d database`, then follow the Backend section.
 
 ## Database tables
 
