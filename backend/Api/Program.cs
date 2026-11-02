@@ -1,9 +1,19 @@
-using Api;
+using Api.Data;
 using Api.Services;
-using Database;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Set ConnectionStrings__DefaultConnection to your PostgreSQL connection string.");
+}
+
+builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+
+builder.Services.AddOpenApi();
 
 // 1. Dependency injection + structured logging
 builder.Logging.ClearProviders();
@@ -13,10 +23,6 @@ builder.Services.AddScoped<IWeatherForecastService, WeatherForecastService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
-
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Default") ??
-                      "Data Source=/app/data/app.db"));
 
 // 2. Health checks
 builder.Services.AddHealthChecks()
@@ -40,18 +46,13 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
 
-// Temporary: create the SQLite schema from the model. Replace with EF migrations later.
-using (var scope = app.Services.CreateScope())
-{
-    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreated();
-}
-
 // Order matters: error handling first, then CORS, then endpoints
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
 if (app.Environment.IsDevelopment())
 {
+    app.MapOpenApi();
     app.UseSwagger();
     app.UseSwaggerUI();
 }

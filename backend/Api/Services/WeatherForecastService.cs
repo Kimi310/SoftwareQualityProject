@@ -7,7 +7,6 @@ public record WeatherForecast(
     [property: Required] int TemperatureC,
     string? Summary)
 {
-    [Required]
     public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
 }
 
