@@ -14,8 +14,8 @@
 
 Clone the repository:
 
-    git clone https://github.com/YOUR-USERNAME/my-app.git
-    cd my-app
+    git clone https://github.com/Matej-Grubisic/vulnerability-management-system.git
+    cd vulnerability-management-system
 
 ### Frontend
 
@@ -39,7 +39,8 @@ The port is listed in backend/Api/Properties/launchSettings.json
 
 Use the database name, user, and port from `.env` if you changed the defaults.
 `AppDbContext` is registered for dependency injection; entity classes are in
-`backend\Api\Entities`. Table creation is still handled by Docker's SQL script.
+`backend\Database\Entities`. The schema is created by EF Core migrations, which
+are applied automatically when the API starts in Development.
 
 ### Database and API with Docker
 
@@ -49,13 +50,57 @@ With Docker Desktop running, from the repository root in PowerShell:
     # Set POSTGRES_PASSWORD in .env before starting.
     docker compose up --build -d
 
-PostgreSQL runs on localhost:5432. Tables are created when the database is first
-initialized, and data is kept between runs.
+PostgreSQL runs on localhost:5432. Tables are created by EF Core migrations when
+the API starts, and data is kept between runs.
 The API runs on http://localhost:8080, with Swagger at http://localhost:8080/swagger
 and a database health check at http://localhost:8080/health.
 
 To run the backend locally instead, start only PostgreSQL with
-`docker compose up --build -d database`, then follow the Backend section.
+`docker compose up -d database`, then follow the Backend section.
+
+## Resetting and migrating the development database
+
+The schema is managed by EF Core migrations in `backend/Database/Migrations`.
+They are applied automatically when the API starts in Development.
+
+### Reset to a clean database
+
+This deletes all local data.
+
+    docker compose down -v
+    docker compose up --build -d
+
+### Change the schema
+
+1. Edit the entity classes in `backend/Database/Entities` (and `AppDbContext` if needed).
+2. Create a migration:
+
+       dotnet ef migrations add <MigrationName> --project backend/Database --startup-project backend/Api
+
+3. Restart the API to apply it, or apply it manually:
+
+       dotnet ef database update --project backend/Database --startup-project backend/Api
+
+Running `dotnet ef` needs the connection string. Set it once with user secrets:
+
+    dotnet user-secrets init --project backend/Api
+    dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Port=5432;Database=vulnerability_management;Username=vms;Password=YOUR_DATABASE_PASSWORD" --project backend/Api
+
+Install the EF tool once if it is missing:
+
+    dotnet tool install --global dotnet-ef
+
+### Check the result
+
+    docker compose exec database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt"'
+
+This lists the tables, which should match the Database tables section below
+plus `__EFMigrationsHistory`.
+
+### Changed the database password?
+
+PostgreSQL reads `POSTGRES_PASSWORD` only when the volume is first created.
+After changing it in `.env`, reset the database as described above.
 
 ## Database tables
 
