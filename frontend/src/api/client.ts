@@ -1,19 +1,14 @@
 import createClient, { type Middleware } from 'openapi-fetch'
-import type { paths } from './schema'
+import type { components, paths } from './schema'
 
-// match ProblemDetails with GlobalExceptionHandler return
-export interface ProblemDetails {
-  status?: number
-  title?: string
-  detail?: string
-  instance?: string
-}
+export type ProblemDetails = components['schemas']['ProblemDetails']
 
 export class ApiError extends Error {
   status: number
   problem?: ProblemDetails
   constructor(status: number, problem?: ProblemDetails) {
-    super(problem?.title ?? `Request failed with status ${status}`)
+    super(problem?.title || `Request failed with status ${status}`)
+    this.name = 'ApiError'
     this.status = status
     this.problem = problem
   }
@@ -22,7 +17,21 @@ export class ApiError extends Error {
 const errorMiddleware: Middleware = {
   async onResponse({ response }) {
     if (!response.ok) {
-      const problem = await response.clone().json().catch(() => undefined)
+      let problem: ProblemDetails | undefined
+      try {
+        const body: unknown = await response.clone().json()
+        if (typeof body === 'object' && body !== null) {
+          problem = {
+            status: response.status,
+            title: 'title' in body && typeof body.title === 'string' ? body.title : undefined,
+            detail: 'detail' in body && typeof body.detail === 'string' ? body.detail : undefined,
+            instance: 'instance' in body && typeof body.instance === 'string' ? body.instance : undefined,
+          }
+        }
+      } catch (error) {
+        // Empty or non-JSON error bodies still need to report the HTTP status.
+        if (!(error instanceof SyntaxError)) throw error
+      }
       throw new ApiError(response.status, problem)
     }
   },

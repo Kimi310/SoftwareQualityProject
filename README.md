@@ -6,9 +6,9 @@
 ## Requirements
 
 - Git
-- Node.js 18 or newer
-- .NET SDK 10 or newer
 - Docker Desktop
+- Node.js 24 or newer (only for running the frontend outside Docker)
+- .NET SDK 10 or newer (only for running the backend outside Docker)
 
 ## Setup
 
@@ -17,32 +17,7 @@ Clone the repository:
     git clone https://github.com/Matej-Grubisic/vulnerability-management-system.git
     cd vulnerability-management-system
 
-### Frontend
-
-    cd frontend
-    npm install
-    npm run dev
-
-The frontend runs on http://localhost:5173
-
-### Backend
-
-Start the database below first. In a second PowerShell terminal, replace
-`YOUR_DATABASE_PASSWORD` with the password from `.env`:
-
-    cd backend/Api
-    dotnet restore
-    $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=vulnerability_management;Username=vms;Password=YOUR_DATABASE_PASSWORD"
-    dotnet run
-
-The port is listed in backend/Api/Properties/launchSettings.json
-
-Use the database name, user, and port from `.env` if you changed the defaults.
-`AppDbContext` is registered for dependency injection; entity classes are in
-`backend\Database\Entities`. The schema is created by EF Core migrations, which
-are applied automatically when the API starts in Development.
-
-### Database and API with Docker
+### Full stack with Docker
 
 With Docker Desktop running, from the repository root in PowerShell:
 
@@ -50,13 +25,88 @@ With Docker Desktop running, from the repository root in PowerShell:
     # Set POSTGRES_PASSWORD in .env before starting.
     docker compose up --build -d
 
-PostgreSQL runs on localhost:5432. Tables are created by EF Core migrations when
-the API starts, and data is kept between runs.
-The API runs on http://localhost:8080, with Swagger at http://localhost:8080/swagger
-and a database health check at http://localhost:8080/health.
+If another application already uses host port 5432, set `POSTGRES_PORT=15432`
+in `.env` before starting. The API still connects to port 5432 inside Docker.
 
-To run the backend locally instead, start only PostgreSQL with
-`docker compose up -d database`, then follow the Backend section.
+This starts the frontend, API, PostgreSQL, and the database migrator. No local
+Node.js or .NET installation is needed for this setup.
+
+- Frontend: http://localhost:5173
+- API: http://localhost:8080
+- Swagger: http://localhost:8080/swagger
+- Database health check: http://localhost:8080/health
+- PostgreSQL: localhost:5432
+
+Compose sets `VITE_API_URL=http://localhost:8080` for the frontend, matching
+the API's published port and overriding any local Vite environment file.
+Requests run in the browser, so use `localhost`, not the Docker-only hostname
+`api`. Development CORS already allows the frontend's origin.
+
+The frontend container runs the Vite development server; it is not a production
+deployment. Source files are copied into the images, so rerun
+`docker compose up --build -d` after changing code. Database data is kept between
+runs. Use `docker compose down` to stop the stack without deleting the data.
+
+### Frontend outside Docker
+
+To develop the frontend locally with the Docker API, start only the backend
+stack from the repository root:
+
+    docker compose up --build -d api
+
+If the frontend container is already running, stop it first with
+`docker compose stop frontend` so port 5173 is free. Then:
+
+    cd frontend
+    npm ci
+    npm run dev
+
+The frontend runs on http://localhost:5173 with live reload.
+
+`frontend\.env.development` sets `VITE_API_URL=http://localhost:8080`, matching
+the API port published by Docker. Requests run in the browser, so use `localhost`,
+not the Docker-only hostname `api`.
+
+### Backend outside Docker
+
+Start PostgreSQL with `docker compose up -d database` from the repository root.
+In a second PowerShell terminal, replace
+`YOUR_DATABASE_PASSWORD` with the password from `.env`:
+
+    cd backend/Api
+    dotnet restore
+    $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=vulnerability_management;Username=vms;Password=YOUR_DATABASE_PASSWORD"
+    dotnet run
+
+The HTTP API runs on http://localhost:5264 (see
+`backend\Api\Properties\launchSettings.json`). To use it instead of the Docker
+API, create `frontend\.env.development.local` containing:
+
+    VITE_API_URL=http://localhost:5264
+
+Restart Vite after changing environment files. The frontend and backend run in
+separate terminals; leave the frontend on http://localhost:5173.
+
+Use the database name, user, and port from `.env` if you changed the defaults.
+`AppDbContext` is registered for dependency injection; entity classes are in
+`backend\Database\Entities`. The schema is created by EF Core migrations, which
+are applied automatically when the API starts in Development.
+
+### API conventions
+
+- JSON property names are camelCase. Successful responses use the appropriate
+  `2xx` status; failed requests use `4xx` or `5xx` with Problem Details
+  (`status`, `title`, and optionally `detail` / `instance`). Do not return
+  errors inside a `200` response.
+- Reuse `frontend\src\api\client.ts` for typed requests and HTTP error handling.
+  Response types in `frontend\src\api\schema.ts` are generated from OpenAPI.
+  After changing an endpoint, start the Docker API and run `npm run api:generate`
+  from `frontend`, then commit the updated schema.
+- Development CORS allows only `http://localhost:5173`, for both Docker and
+  local backend runs. Other browser origins are not granted access. Configure
+  `Cors:AllowedOrigins` (or `Cors__AllowedOrigins__0` in the environment) for
+  other deployments; no origins are allowed by default outside Development.
+  CORS is a browser policy, not authentication.
 
 ## Resetting and migrating the development database
 

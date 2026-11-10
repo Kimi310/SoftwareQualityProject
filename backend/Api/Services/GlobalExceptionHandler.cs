@@ -17,7 +17,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
       Status = StatusCodes.Status500InternalServerError,
       Title = "An unexpected error occurred.",
       Instance = context.Request.Path
-    }, ct);
+    }, options: null, contentType: "application/problem+json", cancellationToken: ct);
 
     return true;
   }

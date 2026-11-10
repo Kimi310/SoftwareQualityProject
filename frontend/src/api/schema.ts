@@ -24,11 +24,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ProblemDetails: {
+            type?: string | null;
+            title?: string | null;
+            /** Format: int32 */
+            status?: number | null;
+            detail?: string | null;
+            instance?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         WeatherForecast: {
             /** Format: date */
-            date?: string;
+            date: string;
             /** Format: int32 */
-            temperatureC?: number;
+            temperatureC: number;
             summary?: string | null;
             /** Format: int32 */
             readonly temperatureF?: number;
@@ -58,6 +68,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WeatherForecast"][];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
