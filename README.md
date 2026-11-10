@@ -108,6 +108,36 @@ are applied automatically when the API starts in Development.
   other deployments; no origins are allowed by default outside Development.
   CORS is a browser policy, not authentication.
 
+## CI/CD
+
+`.github\workflows\ci.yml` runs on every push, pull request, and manual dispatch.
+It installs dependencies, lints the frontend, runs frontend and backend tests,
+builds both projects, and builds all three application container images.
+
+Frontend tests use Vitest (`npm test` from `frontend`). An empty suite is allowed
+for now; add `*.test.ts` or `*.test.tsx` files as tests are introduced. Backend
+tests run through `dotnet test Backend.slnx` from `backend`; add future test
+projects to that solution so CI discovers them. There are currently no tests,
+so successful test steps do not yet indicate test coverage. Test failures block
+publishing. Tests currently do not need a database or `.env` file.
+
+After all checks pass on `master` (push or manual dispatch), CI publishes:
+
+- `ghcr.io/matej-grubisic/vulnerability-management-system/frontend`
+- `ghcr.io/matej-grubisic/vulnerability-management-system/api`
+- `ghcr.io/matej-grubisic/vulnerability-management-system/migrator`
+
+Each image receives `latest` and `sha-<full-commit-sha>` tags. Pull requests and
+other branches never publish images. Publishing uses the built-in `GITHUB_TOKEN`
+with `packages: write` permission; no registry password needs to be added to
+repository secrets. GitHub Actions must be enabled and organization policies
+must allow package creation. Existing GHCR packages must grant this repository
+Actions access if they were created separately.
+
+The published frontend uses the existing development-server Dockerfile, not a
+production web-server image. This pipeline publishes images; it does not deploy
+or restart any running environment.
+
 ## Resetting and migrating the development database
 
 The schema is managed by EF Core migrations in `backend/Database/Migrations`.
