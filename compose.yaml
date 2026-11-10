@@ -1,4 +1,13 @@
 services:
+  migrator:
+    build:
+      context: backend
+      dockerfile: Database/Dockerfile
+    command: ["--connection", "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"]
+    depends_on:
+      database:
+        condition: service_healthy
+
   api:
     build:
       context: backend
@@ -9,12 +18,11 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
     depends_on:
-      database:
-        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
 
   database:
-    build:
-      context: database
+    image: postgres:16
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-vulnerability_management}
       POSTGRES_USER: ${POSTGRES_USER:-vms}

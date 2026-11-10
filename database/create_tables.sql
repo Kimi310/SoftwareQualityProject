@@ -1,3 +1,7 @@
+-- LEGACY / REFERENCE ONLY.
+-- The schema is now managed by EF Core migrations (backend/Database/Migrations).
+-- This file is no longer executed by Docker.
+
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     oidc_issuer TEXT NOT NULL,
