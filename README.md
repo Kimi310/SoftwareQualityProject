@@ -22,13 +22,13 @@ Clone the repository:
 With Docker Desktop running, from the repository root in PowerShell:
 
     Copy-Item .env.example .env
-    # Set POSTGRES_PASSWORD in .env before starting.
+    # Set POSTGRES_PASSWORD and KEYCLOAK_ADMIN_PASSWORD in .env before starting.
     docker compose up --build -d
 
 If another application already uses host port 5432, set `POSTGRES_PORT=15432`
 in `.env` before starting. The API still connects to port 5432 inside Docker.
 
-This starts the frontend, API, PostgreSQL, and the database migrator. No local
+This starts the frontend, API, PostgreSQL, database migrator, and Keycloak. No local
 Node.js or .NET installation is needed for this setup.
 
 - Frontend: http://localhost:5173
@@ -36,6 +36,7 @@ Node.js or .NET installation is needed for this setup.
 - Swagger: http://localhost:8080/swagger
 - Database health check: http://localhost:8080/health
 - PostgreSQL: localhost:5432
+- Keycloak: http://keycloak.vms.test:6060/admin/
 
 Compose sets `VITE_API_URL=http://localhost:8080` for the frontend, matching
 the API's published port and overriding any local Vite environment file.
@@ -46,6 +47,42 @@ The frontend container runs the Vite development server; it is not a production
 deployment. Source files are copied into the images, so rerun
 `docker compose up --build -d` after changing code. Database data is kept between
 runs. Use `docker compose down` to stop the stack without deleting the data.
+
+### Keycloak hostname and development storage
+
+Before using Keycloak, open Notepad as administrator and add this line to
+`C:\Windows\System32\drivers\etc\hosts`:
+
+    127.0.0.1 keycloak.vms.test
+
+Compose gives Keycloak the same DNS alias inside the Docker network, so the
+browser and API container can use the same issuer hostname. Keycloak listens
+on port 6060 both inside and outside Docker; use
+`http://keycloak.vms.test:6060`, not `localhost`, as its public address.
+
+Set `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` in the ignored root
+`.env`. These bootstrap a temporary administrator on the first startup; they
+do not reset an administrator password in an already initialized database.
+Use nontrivial credentials and keep them out of source control.
+
+To start only Keycloak:
+
+    docker compose up -d keycloak
+
+Stop any standalone Keycloak container already using port 6060 first. Its
+configuration is not transferred automatically: the Compose service has a new
+database, so recreate the `vms` realm, client, and test user there, or migrate
+the existing configuration separately. Do not delete the old container until
+anything needed from it has been preserved.
+
+Keycloak uses `start-dev` and its development-file database, stored in the
+`keycloak_data` volume. Container recreation preserves that data.
+`docker compose down -v` deletes it along with the application database.
+This setup is for local development only, not production.
+
+The hostname and service are infrastructure preparation only. Backend-managed
+OIDC login, callbacks, session cookies, and application authorization are not
+implemented yet.
 
 ### Frontend outside Docker
 

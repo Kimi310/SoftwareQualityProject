@@ -1,4 +1,21 @@
 services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.6
+    command: ["start-dev"]
+    ports:
+      - "127.0.0.1:6060:6060"
+    environment:
+      KC_HTTP_PORT: "6060"
+      KC_HOSTNAME: http://keycloak.vms.test:6060
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in the root .env file}
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+    networks:
+      default:
+        aliases:
+          - keycloak.vms.test
+
   frontend:
     build:
       context: frontend
@@ -52,3 +69,4 @@ services:
 
 volumes:
   postgres_data:
+  keycloak_data:
