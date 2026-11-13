@@ -1,49 +1,11 @@
-using Api.Services;
+using Api.Authentication;
+using Api.Setup;
 using Database;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Logging (structured JSON, readable with `docker compose logs api`)
-builder.Logging.ClearProviders();
-builder.Logging.AddJsonConsole();
-
-// Database
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
-{
-    throw new InvalidOperationException(
-        "Set ConnectionStrings__DefaultConnection to your PostgreSQL connection string.");
-}
-
-builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
-
-// Application services
-builder.Services.AddScoped<IWeatherForecastService, WeatherForecastService>();
-
-// Swagger / OpenAPI (Swashbuckle only; the built-in AddOpenApi was a duplicate)
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-
-// Health checks
-builder.Services.AddHealthChecks()
-    .AddDbContextCheck<AppDbContext>("database");
-
-// CORS for the local React dev server
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-                     ?? [];
-
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("ReactDev", policy => policy
-        .WithOrigins(allowedOrigins)
-        .AllowAnyHeader()
-        .AllowAnyMethod());
-});
-
-// Consistent error responses (RFC 7807 ProblemDetails)
-builder.Services.AddProblemDetails();
-builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddApplicationServices(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
 
@@ -71,12 +33,12 @@ else
 }
 
 app.UseCors("ReactDev");
+app.UseAuthentication();
+app.UseAuthorization();
 
-app.MapHealthChecks("/health");
-
-app.MapGet("/weatherforecast", (IWeatherForecastService service) => service.GetForecast())
-    .WithName("GetWeatherForecast")
-    .Produces<WeatherForecast[]>()
-    .ProducesProblem(StatusCodes.Status500InternalServerError);
+app.MapHealthChecks("/health").AllowAnonymous();
+app.MapAuthEndpoints();
 
 app.Run();
+
+public partial class Program;

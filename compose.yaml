@@ -44,8 +44,14 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      Authentication__Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:-}
+      DataProtection__KeysPath: /var/lib/vms/keys
       ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
+    volumes:
+      - api_keys:/var/lib/vms/keys
     depends_on:
+      keycloak:
+        condition: service_started
       migrator:
         condition: service_completed_successfully
 
@@ -70,3 +76,4 @@ services:
 volumes:
   postgres_data:
   keycloak_data:
+  api_keys:

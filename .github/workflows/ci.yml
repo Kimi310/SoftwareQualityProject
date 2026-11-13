@@ -105,6 +105,9 @@ jobs:
           keycloak_password="$(openssl rand -hex 32)"
           echo "::add-mask::$keycloak_password"
           echo "KEYCLOAK_ADMIN_PASSWORD=$keycloak_password" >> "$GITHUB_ENV"
+          oidc_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::$oidc_secret"
+          echo "OIDC_CLIENT_SECRET=$oidc_secret" >> "$GITHUB_ENV"
       - name: Start isolated scan environment
         run: docker compose --env-file /dev/null up --build -d
       - name: Wait for scan targets
@@ -128,7 +131,7 @@ jobs:
             --mount "type=bind,source=$GITHUB_WORKSPACE/.github/zap/plan.yaml,target=/zap/wrk/plan.yaml,readonly" \
             --mount "type=bind,source=$RUNNER_TEMP/zap-reports,target=/zap/wrk/reports" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap.sh -cmd -autorun /zap/wrk/plan.yaml
+            zap.sh -cmd -port 8090 -autorun /zap/wrk/plan.yaml
       - name: Upload ZAP reports
         if: always()
         uses: actions/upload-artifact@v4

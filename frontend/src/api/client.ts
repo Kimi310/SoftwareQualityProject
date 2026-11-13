@@ -40,5 +40,6 @@ const errorMiddleware: Middleware = {
 
 export const api = createClient<paths>({
   baseUrl: import.meta.env.VITE_API_URL,
+  credentials: 'include',
 })
 api.use(errorMiddleware)
