@@ -12,6 +12,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
     {
       InvalidSessionException => (StatusCodes.Status401Unauthorized, "Invalid session. Please sign in again."),
       InactiveUserException => (StatusCodes.Status403Forbidden, "Your application account is inactive."),
+      InvalidRoleAssignmentException => (StatusCodes.Status403Forbidden, exception.Message),
       _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.")
     };
 
@@ -23,7 +24,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
           context.Request.Method, context.Request.Path);
 
     context.Response.StatusCode = status;
-    if (exception is InvalidSessionException or InactiveUserException)
+    if (exception is InvalidSessionException or InactiveUserException or InvalidRoleAssignmentException)
       context.Response.Headers.CacheControl = "no-store";
     await context.Response.WriteAsJsonAsync(new ProblemDetails
     {

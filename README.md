@@ -158,18 +158,64 @@ Keycloak backchannel logout/session revocation is not implemented.
 
 The existing PostgreSQL `users` table stores application users keyed by the
 unique `(OidcIssuer, OidcSubject)` pair. The callback and `/auth/me` reuse the same
-row, update its display name, and return its integer ID for relationships with
+row, update its display name and mapped role, and return its integer ID for relationships with
 findings, assignments, and audit tables. EF Core queries and saves handle user
 creation; the unique identity constraint and a targeted conflict retry prevent
 duplicate users during concurrent first logins. Credentials remain exclusively in
 Keycloak; passwords and tokens are never persisted in the application database.
 
-New users default to `pending`. This is a placeholder with no assigned
-application permissions; Keycloak role mapping and business permission policies
-will be configured later. Repeated logins do not overwrite an existing role or
-reactivate a disabled user. Inactive users receive `403` on sign-in or `/auth/me`,
+Users without an application role default to `pending`, with no business-policy
+permissions. Keycloak is the source of truth for roles: the database role is
+synchronized from the validated session claims, not independently assigned.
+Repeated logins never reactivate a disabled user. Inactive users receive `403` on sign-in or `/auth/me`,
 but can still sign out. The frontend route guard is session UX, not a substitute
 for backend business authorization.
+
+### Keycloak role claims and application policies
+
+In the `vms` realm, create the client roles `analyst`, `developer`, `pm`, and
+`auditor` under Clients > vms-backend > Roles. Assign exactly one of those roles
+to each application user. External Reporter is anonymous, not a Keycloak role.
+
+Under Clients > vms-backend > Client scopes > vms-backend-dedicated > Mappers,
+choose Configure a new mapper > User Client Role. Use client ID `vms-backend`,
+an empty role prefix, claim name `vms_roles`, JSON type `String`, and enable
+Multivalued and Add to ID token. Add to access token may also be enabled.
+For example, the ID token should contain `"vms_roles": ["analyst"]`.
+
+At login, the API converts the validated ID token's `vms_roles` claims into .NET
+`role` claims and sets `TokenValidationParameters.RoleClaimType` to `role`.
+Only the four exact lowercase application role names are accepted; unrelated
+roles and generic `role` claims are not trusted. Multiple different recognized
+roles produce `403` and no session cookie. Duplicate copies of the same role
+are accepted as one role. `/auth/me` returns the synchronized application role.
+
+`Service\Authorization\ApplicationPolicies.cs` names the policies registered in
+`Api\Setup\AuthenticationConfiguration.cs`, based on `spec.md`:
+
+| Policy | Allowed roles |
+|--------|---------------|
+| `ViewFindings` | analyst, developer, pm, auditor |
+| `CreateFinding` | analyst, pm |
+| `UpdateFinding` | analyst, developer, pm |
+| `AssignFinding` | analyst, pm |
+| `ManageSla` | pm |
+| `ManageUserRoles` | pm |
+| `ReadAuditTrail` | pm, auditor |
+
+Future business controller actions must explicitly apply the relevant policy,
+for example `[Authorize(Policy = ApplicationPolicies.CreateFinding)]`.
+Developer updates must additionally restrict editable fields to the status and
+details permitted by the specification. Registering policies does not implement
+the finding/user-management APIs or their field-level rules.
+
+Sign out and sign in again after configuring or changing roles. Role claims
+are a snapshot in the one-hour cookie, so an existing session does not
+immediately see Keycloak role changes. Database roles are a projection of those
+session claims, not a live revocation mechanism. Session invalidation/revalidation
+must be added before implementing immediate permission revocation or PM role
+management. Existing pre-mapping cookies have no recognized role and resolve
+to `pending` until the next login.
 
 ### Backend layers
 
@@ -184,6 +230,13 @@ for backend business authorization.
 interfaces and implementations, the PostgreSQL context, authentication,
 authorization, CSRF, CORS, logging, health checks, Swagger, and error handling.
 The Service and Database projects do not contain DI registration classes.
+Authentication settings, role policies, Data Protection, and CSRF configuration
+live in `Api\Setup\AuthenticationConfiguration.cs`. Login-time role mapping,
+application-user checks, and OIDC failure responses live in
+`Api\Authentication\KeycloakAuthenticationEvents.cs`, which receives its
+dependencies through constructor injection. The central DI class registers
+this handler and delegates authentication configuration; it contains no
+login-processing callbacks.
 Application services use scoped lifetimes. The API injects
 `ICurrentUserService` into `/auth/me` and translates its result or invalid
 session exception into the existing HTTP response. Framework-specific OIDC and

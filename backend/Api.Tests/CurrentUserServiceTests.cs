@@ -3,6 +3,7 @@ using Service.Dto;
 using Service.Exceptions;
 using Service.Interfaces;
 using Service.Services;
+using Service.Authorization;
 
 namespace Api.Tests;
 
@@ -89,6 +90,32 @@ public sealed class CurrentUserServiceTests
         var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
         Assert.Equal(first.Id, second.Id);
         Assert.Equal("pending", second.Role);
+    }
+
+    [Fact]
+    public async Task RoleChangesUpdateTheSameApplicationUserIncludingRoleRemoval()
+    {
+        var identity = new ClaimsIdentity(
+            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject"),
+                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst)], "oidc");
+        var principal = new ClaimsPrincipal(identity);
+        var first = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+        Assert.Equal(ApplicationRoles.Analyst, first.Role);
+        identity.RemoveClaim(identity.FindFirst(ApplicationRoles.ClaimType)!);
+        var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(ApplicationRoles.Pending, second.Role);
+    }
+
+    [Fact]
+    public async Task ConflictingRecognizedRolesAreRejected()
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject"),
+                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst),
+                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Pm)], "oidc"));
+        await Assert.ThrowsAsync<InvalidRoleAssignmentException>(() =>
+            _service.GetCurrentUserAsync(principal, CancellationToken.None));
     }
 
     [Fact]

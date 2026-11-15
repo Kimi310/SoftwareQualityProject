@@ -9,7 +9,7 @@ namespace Database.Repositories;
 public sealed class UserRepository(AppDbContext database) : IUserRepository
 {
     public async Task<ApplicationUser> GetOrCreateAsync(
-        string issuer, string subject, string displayName, CancellationToken cancellationToken)
+        string issuer, string subject, string displayName, string role, CancellationToken cancellationToken)
     {
         var matchingUsers = database.Users.Where(user =>
             user.OidcIssuer == issuer && user.OidcSubject == subject);
@@ -21,7 +21,7 @@ public sealed class UserRepository(AppDbContext database) : IUserRepository
                 OidcIssuer = issuer,
                 OidcSubject = subject,
                 DisplayName = displayName,
-                Role = "pending",
+                Role = role,
                 IsActive = true
             };
             database.Users.Add(newUser);
@@ -40,7 +40,9 @@ public sealed class UserRepository(AppDbContext database) : IUserRepository
             }
         }
 
-        await matchingUsers.ExecuteUpdateAsync(setters => setters.SetProperty(user => user.DisplayName, displayName), cancellationToken);
+        await matchingUsers.ExecuteUpdateAsync(setters => setters
+            .SetProperty(user => user.DisplayName, displayName)
+            .SetProperty(user => user.Role, role), cancellationToken);
 
         return await matchingUsers.AsNoTracking()
             .Select(user => new ApplicationUser(user.Id, user.DisplayName, user.Role, user.IsActive == true))

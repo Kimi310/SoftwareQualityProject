@@ -10,12 +10,13 @@ public sealed class TestUserRepository : IUserRepository
     private int _nextId;
     public bool Active { get; set; } = true;
 
-    public Task<ApplicationUser> GetOrCreateAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken)
+    public Task<ApplicationUser> GetOrCreateAsync(
+        string issuer, string subject, string displayName, string role, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var user = _users.AddOrUpdate((issuer, subject),
-            _ => new ApplicationUser(Interlocked.Increment(ref _nextId), displayName, "pending", Active),
-            (_, existing) => existing with { DisplayName = displayName, IsActive = Active });
+            _ => new ApplicationUser(Interlocked.Increment(ref _nextId), displayName, role, Active),
+            (_, existing) => existing with { DisplayName = displayName, Role = role, IsActive = Active });
         return Task.FromResult(user);
     }
 }

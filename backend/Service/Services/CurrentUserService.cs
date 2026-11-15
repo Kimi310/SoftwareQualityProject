@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Service.Dto;
 using Service.Exceptions;
 using Service.Interfaces;
+using Service.Authorization;
 
 namespace Service.Services;
 
@@ -24,7 +25,8 @@ public sealed class CurrentUserService(IUserRepository users) : ICurrentUserServ
         var name = principal.FindFirst("name")?.Value;
         var displayName = !string.IsNullOrWhiteSpace(name) ? name
             : !string.IsNullOrWhiteSpace(username) ? username : subject;
-        var user = await users.GetOrCreateAsync(issuer, subject, displayName, cancellationToken);
+        var role = ApplicationRoles.GetRole(principal);
+        var user = await users.GetOrCreateAsync(issuer, subject, displayName, role, cancellationToken);
         if (!user.IsActive)
         {
             throw new InactiveUserException();

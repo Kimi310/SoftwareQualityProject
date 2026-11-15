@@ -4,5 +4,6 @@ namespace Service.Interfaces;
 
 public interface IUserRepository
 {
-    Task<ApplicationUser> GetOrCreateAsync(string issuer, string subject, string displayName, CancellationToken cancellationToken);
+    Task<ApplicationUser> GetOrCreateAsync(
+        string issuer, string subject, string displayName, string role, CancellationToken cancellationToken);
 }
