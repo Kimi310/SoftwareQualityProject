@@ -81,6 +81,10 @@ export interface components {
             username?: string | null;
             name?: string | null;
             email?: string | null;
+            /** Format: int32 */
+            id: number;
+            displayName: string;
+            role: string;
         };
         ProblemDetails: {
             type?: string | null;
@@ -134,7 +138,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "text/plain": components["schemas"]["CurrentUserResponse"];
                     "application/json": components["schemas"]["CurrentUserResponse"];
+                    "text/json": components["schemas"]["CurrentUserResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -143,7 +149,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -163,7 +182,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "text/plain": components["schemas"]["CsrfTokenResponse"];
                     "application/json": components["schemas"]["CsrfTokenResponse"];
+                    "text/json": components["schemas"]["CsrfTokenResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -172,7 +193,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -199,7 +222,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unauthorized */
@@ -208,7 +233,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

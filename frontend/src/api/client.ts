@@ -35,7 +35,6 @@ const errorMiddleware: Middleware = {
       throw new ApiError(response.status, problem)
     }
   },
-  // Later: add an onRequest hook to attach the auth token
 }
 
 export const api = createClient<paths>({

@@ -122,22 +122,26 @@ Start or recreate the API after changing `.env`:
 
     docker compose up --build -d api
 
-Open http://localhost:8080/auth/login in a browser. After Keycloak login, the
-API creates a session and redirects to http://localhost:5173/. Open
-http://localhost:8080/auth/me to inspect the signed-in identity. The current
-React login form is still a placeholder; it does not start this flow yet.
-When wiring it, navigate the browser to `/auth/login` on the API rather than
-fetching the login URL.
+Open http://localhost:5173/login and choose **Sign in with Keycloak**.
+The browser navigates to the backend's `/auth/login`, then Keycloak presents its
+login form. After successful login, the backend links the identity to a local
+application user, creates a session, and redirects to the frontend.
+The frontend initializes by calling `/auth/me` with the HttpOnly session cookie.
+It does not store JWTs, passwords, or tokens in local/session storage.
+Refreshing the page or focusing the browser checks the session again.
+Dashboard and Findings require a signed-in session; Reporting remains public.
+Session-check failures show an error and retry option rather than pretending
+that the user is logged out.
 
 | Endpoint | Behavior |
 |----------|----------|
 | `GET /auth/login` | Starts Keycloak login with a fixed, configured frontend return URL. |
-| `GET /auth/me` | Returns issuer, subject, username, name, and email, never tokens. |
+| `GET /auth/me` | Returns database user ID, display name, role, issuer, subject, and available profile claims, never tokens. |
 | `GET /auth/csrf` | Returns a session-bound request token for CSRF protection. |
 | `POST /auth/logout` | Requires a valid CSRF token, clears the local cookie, and signs out of Keycloak. |
 
-For browser logout, obtain `requestToken` from `/auth/csrf` using the shared API
-client, then submit a normal POST form to the API's `/auth/logout` with a hidden
+The frontend's **Sign out** button obtains `requestToken` from `/auth/csrf`
+using the shared API client, then submits a normal POST form to `/auth/logout` with a hidden
 `__RequestVerificationToken` field. A normal form allows the browser to follow
 the redirect to Keycloak; a background fetch is not the logout navigation.
 The `X-CSRF-TOKEN` header is also supported for clients that handle navigation
@@ -152,9 +156,20 @@ all sessions. This is development storage; production needs HTTPS, protected
 keys, and deployment-specific issuer, callback, frontend, and CORS settings.
 Keycloak backchannel logout/session revocation is not implemented.
 
-This establishes authentication only. It does not create application database
-users, synchronize roles, or enforce application-specific permissions. Future
-user mapping must use the OIDC issuer and subject, not a mutable email address.
+The existing PostgreSQL `users` table stores application users keyed by the
+unique `(OidcIssuer, OidcSubject)` pair. The callback and `/auth/me` reuse the same
+row, update its display name, and return its integer ID for relationships with
+findings, assignments, and audit tables. EF Core queries and saves handle user
+creation; the unique identity constraint and a targeted conflict retry prevent
+duplicate users during concurrent first logins. Credentials remain exclusively in
+Keycloak; passwords and tokens are never persisted in the application database.
+
+New users default to `pending`. This is a placeholder with no assigned
+application permissions; Keycloak role mapping and business permission policies
+will be configured later. Repeated logins do not overwrite an existing role or
+reactivate a disabled user. Inactive users receive `403` on sign-in or `/auth/me`,
+but can still sign out. The frontend route guard is session UX, not a substitute
+for backend business authorization.
 
 ### Backend layers
 
@@ -174,11 +189,18 @@ Application services use scoped lifetimes. The API injects
 session exception into the existing HTTP response. Framework-specific OIDC and
 cookie handling stays at the API boundary, not in application services.
 
-Authentication deliberately does not call `Database`: Keycloak owns credentials
-and no application-user storage has been added. There is no unused user
-repository or artificial database step. When application-user storage is added,
-its service should consume a repository interface implemented by the data-access
-layer rather than querying EF Core from an endpoint.
+Authentication routes are implemented as actions in
+`Api\Controllers\AuthController.cs`, using `ControllerBase`, constructor
+injection, and authorization attributes. Response DTOs live in `Api\Dto`;
+the shared exception handler translates invalid-session/inactive-user errors
+into Problem Details. Controllers are registered through the central DI setup
+and mapped with `MapControllers()`.
+
+`CurrentUserService` validates the identity and calls `IUserRepository`, defined
+in Service and implemented by `Database\Repositories\UserRepository`.
+The data-access layer handles PostgreSQL user creation and profile updates; neither the API
+endpoint nor Service contains EF Core queries. Both interfaces are registered
+centrally in `Api\Setup\DependencyInjection.cs`.
 
 ### Frontend outside Docker
 
@@ -255,12 +277,14 @@ are applied automatically when the API starts in Development.
 It installs dependencies, lints the frontend, runs frontend and backend tests,
 builds both projects, and builds all three application container images.
 
-Frontend tests use Vitest (`npm test` from `frontend`). An empty suite is allowed
-for now; add `*.test.ts` or `*.test.tsx` files as tests are introduced. Backend
+Frontend tests use Vitest (`npm test` from `frontend`) and cover session
+initialization, anonymous/error handling, and CSRF-protected logout navigation.
+Add `*.test.ts` or `*.test.tsx` files for further coverage. Backend
 tests run through `dotnet test Backend.slnx` from `backend`. `Api.Tests` exercises
 cookie authentication, OIDC challenges, CSRF-protected logout, and CORS with
 in-memory test hosting and static identity-provider metadata. It also covers
-service-layer identity validation and injected service delegation. Add future test
+service-layer identity validation, user linking, inactive-account rejection, and
+injected service delegation using an in-memory repository substitute. Add future test
 projects to that solution so CI discovers them. Test failures block publishing.
 These tests do not need a database, running Keycloak, or `.env` file.
 

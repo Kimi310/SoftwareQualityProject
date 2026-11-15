@@ -1,5 +1,7 @@
 import { NavLink } from 'react-router-dom'
 import './Navbar.css'
+import { useAuth } from '../auth/context'
+import { SignOutButton } from '../auth/SignOutButton'
 
 const links = [
   { to: '/', label: 'Dashboard' },
@@ -8,6 +10,7 @@ const links = [
 ]
 
 export function Navbar() {
+  const { session } = useAuth()
   return (
     <header className="navbar">
       <span className="navbar-brand">SEA &amp; Students</span>
@@ -22,7 +25,10 @@ export function Navbar() {
             {l.label}
           </NavLink>
         ))}
-        <NavLink to="/login">Sign out</NavLink>
+        {session.status === 'authenticated' && <span>{session.user.displayName}</span>}
+        {session.status === 'authenticated' || session.status === 'error'
+          ? <SignOutButton />
+          : <NavLink to="/login">Sign in</NavLink>}
       </nav>
     </header>
   )
