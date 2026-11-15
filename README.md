@@ -22,10 +22,8 @@ Clone the repository:
 With Docker Desktop running, from the repository root in PowerShell:
 
     Copy-Item .env.example .env
-    # Set POSTGRES_PASSWORD and KEYCLOAK_ADMIN_PASSWORD in .env.
-    # Add the hostname and configure Keycloak as described below.
-    docker compose up -d keycloak
-    # Set OIDC_CLIENT_SECRET in .env to the backend client's secret.
+    # Set POSTGRES_PASSWORD, KEYCLOAK_ADMIN_PASSWORD, and OIDC_CLIENT_SECRET in .env.
+    # Add the Keycloak hostname as described below.
     docker compose up --build -d
 
 If another application already uses host port 5432, set `POSTGRES_PORT=15432`
@@ -75,11 +73,11 @@ To start only Keycloak:
 
 Stop any standalone Keycloak container already using port 6060 first. Its
 configuration is not transferred automatically: the Compose service has a new
-database, so recreate the `vms` realm, client, and test user there, or migrate
-the existing configuration separately. Do not delete the old container until
+database, so the startup import creates the `vms` realm and client there, but
+users must be created or migrated separately. Do not delete the old container until
 anything needed from it has been preserved.
 
-Keycloak uses `start-dev` and its development-file database, stored in the
+Keycloak uses `start-dev --import-realm` and its development-file database, stored in the
 `keycloak_data` volume. Container recreation preserves that data.
 `docker compose down -v` deletes it along with the application database and
 the API's session-encryption keys.
@@ -89,9 +87,28 @@ Compose starts Keycloak in its own container automatically. You do not need to
 leave it running continuously to preserve configuration: `docker compose stop`
 or `docker compose down` keeps the named volume, and the next
 `docker compose up -d` reuses it. Keycloak must be running for login and
-Keycloak logout. A fresh checkout or empty `keycloak_data` volume still needs
-the initial realm/client/user setup below; Compose does not import or recreate
-those settings automatically.
+Keycloak logout.
+
+### Automatic Keycloak realm setup
+
+Compose mounts `keycloak\vms-realm.json` read-only into Keycloak's startup import
+directory. On the first startup, it creates the `vms` realm, the confidential
+`vms-backend` client with PKCE S256, client roles `analyst`, `developer`, `pm`,
+and `auditor`, and the `vms_roles` ID-token mapper. Backend login and logout
+callbacks are configured for Docker port 8080 and local HTTP port 5264.
+No application users or user passwords are imported.
+
+For a new realm, choose a strong `OIDC_CLIENT_SECRET` in the ignored root `.env`
+before starting Compose. The same value is supplied to Keycloak for substitution
+in the import file and to the API. Never commit the secret or put it in a `VITE_`
+variable.
+
+**Existing realms are skipped, not overwritten or synchronized.** Your current
+`vms` realm, users, client secret, and role assignments are preserved. Keep
+`OIDC_CLIENT_SECRET` set to that existing client's secret. Changes to the JSON
+only affect new realms; update existing configurations through the admin console
+or Admin API. Changing `.env` does not rotate an existing Keycloak client secret.
+Do not delete the data volume to apply configuration changes.
 
 ### Backend-managed Keycloak login
 
@@ -99,24 +116,12 @@ The .NET API is a confidential OpenID Connect client. It handles authorization
 code flow with PKCE, validates the identity, and issues an HttpOnly session
 cookie. Client secrets and tokens are not exposed to React.
 
-In the Keycloak admin console:
-
-1. Create a realm named `vms`, separate from `master`.
-2. In `vms`, create an OpenID Connect client named `vms-backend`.
-3. Enable **Client authentication** and **Standard flow**. Disable implicit
-   flow, direct access grants, and service accounts. Set the PKCE method to
-   **S256** under Settings > Capability config.
-4. Set valid redirect URIs to `http://localhost:8080/signin-oidc` and valid
-   post-logout redirect URIs to
-   `http://localhost:8080/signout-callback-oidc`. These are backend callbacks,
-   not React routes. Keycloak Web origins can stay empty: the browser navigates
-   to Keycloak rather than calling its token endpoint.
-5. Copy the secret from the client's **Credentials** tab into
-   `OIDC_CLIENT_SECRET` in the ignored root `.env`. Never put it in a `VITE_`
-   variable or commit it. The API refuses to start without valid OIDC settings.
-6. In the `vms` realm, create an enabled `test` user. Under Users > test >
-   Credentials, set a password. Users and clients in `master` do not appear in
-   this realm. A user with no password cannot complete ordinary password login.
+Realm, client, and role configuration is imported automatically for new
+environments as described above. In the Keycloak admin console, select `vms`
+and create an enabled user. Under Users > your user > Credentials, set a password,
+then assign one application client role. Users and clients in `master` do not
+appear in this realm. A user with no password cannot complete ordinary password
+login. The API refuses to start without valid OIDC settings.
 
 Start or recreate the API after changing `.env`:
 
@@ -173,11 +178,14 @@ for backend business authorization.
 
 ### Keycloak role claims and application policies
 
-In the `vms` realm, create the client roles `analyst`, `developer`, `pm`, and
-`auditor` under Clients > vms-backend > Roles. Assign exactly one of those roles
+Startup import creates the client roles `analyst`, `developer`, `pm`, and
+`auditor` in the `vms` realm. For an existing realm without those roles, create
+them under Clients > vms-backend > Roles. Assign exactly one of those roles
 to each application user. External Reporter is anonymous, not a Keycloak role.
 
-Under Clients > vms-backend > Client scopes > vms-backend-dedicated > Mappers,
+The import also configures the mapper directly on the client. If configuring
+an existing realm manually, under Clients > vms-backend > Client scopes >
+vms-backend-dedicated > Mappers,
 choose Configure a new mapper > User Client Role. Use client ID `vms-backend`,
 an empty role prefix, claim name `vms_roles`, JSON type `String`, and enable
 Multivalued and Add to ID token. Add to access token may also be enabled.
