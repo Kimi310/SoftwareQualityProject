@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Api.Services;
+namespace Api.Errors;
 
 //safety net - needs to be updated with the possible errors 
 public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
@@ -17,7 +17,7 @@ public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logge
       Status = StatusCodes.Status500InternalServerError,
       Title = "An unexpected error occurred.",
       Instance = context.Request.Path
-    }, ct);
+    }, options: null, contentType: "application/problem+json", cancellationToken: ct);
 
     return true;
   }

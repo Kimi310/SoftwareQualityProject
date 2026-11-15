@@ -6,9 +6,9 @@
 ## Requirements
 
 - Git
-- Node.js 18 or newer
-- .NET SDK 10 or newer
 - Docker Desktop
+- Node.js 24 or newer (only for running the frontend outside Docker)
+- .NET SDK 10 or newer (only for running the backend outside Docker)
 
 ## Setup
 
@@ -17,46 +17,277 @@ Clone the repository:
     git clone https://github.com/Matej-Grubisic/vulnerability-management-system.git
     cd vulnerability-management-system
 
-### Frontend
+### Full stack with Docker
+
+With Docker Desktop running, from the repository root in PowerShell:
+
+    Copy-Item .env.example .env
+    # Set POSTGRES_PASSWORD and KEYCLOAK_ADMIN_PASSWORD in .env.
+    # Add the hostname and configure Keycloak as described below.
+    docker compose up -d keycloak
+    # Set OIDC_CLIENT_SECRET in .env to the backend client's secret.
+    docker compose up --build -d
+
+If another application already uses host port 5432, set `POSTGRES_PORT=15432`
+in `.env` before starting. The API still connects to port 5432 inside Docker.
+
+This starts the frontend, API, PostgreSQL, database migrator, and Keycloak. No local
+Node.js or .NET installation is needed for this setup.
+
+- Frontend: http://localhost:5173
+- API: http://localhost:8080
+- Swagger: http://localhost:8080/swagger
+- Database health check: http://localhost:8080/health
+- PostgreSQL: localhost:5432
+- Keycloak: http://keycloak.vms.test:6060/admin/
+
+Compose sets `VITE_API_URL=http://localhost:8080` for the frontend, matching
+the API's published port and overriding any local Vite environment file.
+Requests run in the browser, so use `localhost`, not the Docker-only hostname
+`api`. Development CORS allows the frontend's exact origin and credentials.
+The shared frontend API client includes session cookies.
+
+The frontend container runs the Vite development server; it is not a production
+deployment. Source files are copied into the images, so rerun
+`docker compose up --build -d` after changing code. Database data is kept between
+runs. Use `docker compose down` to stop the stack without deleting the data.
+
+### Keycloak hostname and development storage
+
+Before using Keycloak, open Notepad as administrator and add this line to
+`C:\Windows\System32\drivers\etc\hosts`:
+
+    127.0.0.1 keycloak.vms.test
+
+Compose gives Keycloak the same DNS alias inside the Docker network, so the
+browser and API container can use the same issuer hostname. Keycloak listens
+on port 6060 both inside and outside Docker; use
+`http://keycloak.vms.test:6060`, not `localhost`, as its public address.
+
+Set `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` in the ignored root
+`.env`. These bootstrap a temporary administrator on the first startup; they
+do not reset an administrator password in an already initialized database.
+Use nontrivial credentials and keep them out of source control.
+
+To start only Keycloak:
+
+    docker compose up -d keycloak
+
+Stop any standalone Keycloak container already using port 6060 first. Its
+configuration is not transferred automatically: the Compose service has a new
+database, so recreate the `vms` realm, client, and test user there, or migrate
+the existing configuration separately. Do not delete the old container until
+anything needed from it has been preserved.
+
+Keycloak uses `start-dev` and its development-file database, stored in the
+`keycloak_data` volume. Container recreation preserves that data.
+`docker compose down -v` deletes it along with the application database and
+the API's session-encryption keys.
+This setup is for local development only, not production.
+
+Compose starts Keycloak in its own container automatically. You do not need to
+leave it running continuously to preserve configuration: `docker compose stop`
+or `docker compose down` keeps the named volume, and the next
+`docker compose up -d` reuses it. Keycloak must be running for login and
+Keycloak logout. A fresh checkout or empty `keycloak_data` volume still needs
+the initial realm/client/user setup below; Compose does not import or recreate
+those settings automatically.
+
+### Backend-managed Keycloak login
+
+The .NET API is a confidential OpenID Connect client. It handles authorization
+code flow with PKCE, validates the identity, and issues an HttpOnly session
+cookie. Client secrets and tokens are not exposed to React.
+
+In the Keycloak admin console:
+
+1. Create a realm named `vms`, separate from `master`.
+2. In `vms`, create an OpenID Connect client named `vms-backend`.
+3. Enable **Client authentication** and **Standard flow**. Disable implicit
+   flow, direct access grants, and service accounts. Set the PKCE method to
+   **S256** under Settings > Capability config.
+4. Set valid redirect URIs to `http://localhost:8080/signin-oidc` and valid
+   post-logout redirect URIs to
+   `http://localhost:8080/signout-callback-oidc`. These are backend callbacks,
+   not React routes. Keycloak Web origins can stay empty: the browser navigates
+   to Keycloak rather than calling its token endpoint.
+5. Copy the secret from the client's **Credentials** tab into
+   `OIDC_CLIENT_SECRET` in the ignored root `.env`. Never put it in a `VITE_`
+   variable or commit it. The API refuses to start without valid OIDC settings.
+6. In the `vms` realm, create an enabled `test` user. Under Users > test >
+   Credentials, set a password. Users and clients in `master` do not appear in
+   this realm. A user with no password cannot complete ordinary password login.
+
+Start or recreate the API after changing `.env`:
+
+    docker compose up --build -d api
+
+Open http://localhost:8080/auth/login in a browser. After Keycloak login, the
+API creates a session and redirects to http://localhost:5173/. Open
+http://localhost:8080/auth/me to inspect the signed-in identity. The current
+React login form is still a placeholder; it does not start this flow yet.
+When wiring it, navigate the browser to `/auth/login` on the API rather than
+fetching the login URL.
+
+| Endpoint | Behavior |
+|----------|----------|
+| `GET /auth/login` | Starts Keycloak login with a fixed, configured frontend return URL. |
+| `GET /auth/me` | Returns issuer, subject, username, name, and email, never tokens. |
+| `GET /auth/csrf` | Returns a session-bound request token for CSRF protection. |
+| `POST /auth/logout` | Requires a valid CSRF token, clears the local cookie, and signs out of Keycloak. |
+
+For browser logout, obtain `requestToken` from `/auth/csrf` using the shared API
+client, then submit a normal POST form to the API's `/auth/logout` with a hidden
+`__RequestVerificationToken` field. A normal form allows the browser to follow
+the redirect to Keycloak; a background fetch is not the logout navigation.
+The `X-CSRF-TOKEN` header is also supported for clients that handle navigation
+separately. Future cookie-authenticated state-changing endpoints must validate
+antiforgery tokens too.
+
+API endpoints require authentication by default and return `401` instead of
+redirecting anonymous callers. Health checks and development Swagger stay public.
+Session cookies expire after one hour without sliding renewal. Docker persists
+Data Protection keys in `api_keys`, so recreating the API does not invalidate
+all sessions. This is development storage; production needs HTTPS, protected
+keys, and deployment-specific issuer, callback, frontend, and CORS settings.
+Keycloak backchannel logout/session revocation is not implemented.
+
+This establishes authentication only. It does not create application database
+users, synchronize roles, or enforce application-specific permissions. Future
+user mapping must use the OIDC issuer and subject, not a mutable email address.
+
+### Backend layers
+
+| Project | Responsibility |
+|---------|----------------|
+| `backend\Api` | HTTP endpoints and response DTOs, OIDC middleware/callbacks, cookies, CSRF, CORS, and HTTP error handling. |
+| `backend\Service` | Application logic and interfaces, including `ICurrentUserService` and its identity validation/mapping implementation. No ASP.NET Core or EF Core dependencies. |
+| `backend\Database` | Data-access layer: `AppDbContext`, entities, and EF Core mappings/migrations. |
+
+`Api\Setup\DependencyInjection.cs` is the single dependency registration class.
+`Program.cs` calls `AddApplicationServices()` to register all application
+interfaces and implementations, the PostgreSQL context, authentication,
+authorization, CSRF, CORS, logging, health checks, Swagger, and error handling.
+The Service and Database projects do not contain DI registration classes.
+Application services use scoped lifetimes. The API injects
+`ICurrentUserService` into `/auth/me` and translates its result or invalid
+session exception into the existing HTTP response. Framework-specific OIDC and
+cookie handling stays at the API boundary, not in application services.
+
+Authentication deliberately does not call `Database`: Keycloak owns credentials
+and no application-user storage has been added. There is no unused user
+repository or artificial database step. When application-user storage is added,
+its service should consume a repository interface implemented by the data-access
+layer rather than querying EF Core from an endpoint.
+
+### Frontend outside Docker
+
+To develop the frontend locally with the Docker API, start only the backend
+stack from the repository root:
+
+    docker compose up --build -d api
+
+If the frontend container is already running, stop it first with
+`docker compose stop frontend` so port 5173 is free. Then:
 
     cd frontend
-    npm install
+    npm ci
     npm run dev
 
-The frontend runs on http://localhost:5173
+The frontend runs on http://localhost:5173 with live reload.
 
-### Backend
+`frontend\.env.development` sets `VITE_API_URL=http://localhost:8080`, matching
+the API port published by Docker. Requests run in the browser, so use `localhost`,
+not the Docker-only hostname `api`.
 
-Start the database below first. In a second PowerShell terminal, replace
+### Backend outside Docker
+
+Start PostgreSQL and Keycloak with `docker compose up -d database keycloak`
+from the repository root, and configure the realm/client as above.
+In a second PowerShell terminal, replace
 `YOUR_DATABASE_PASSWORD` with the password from `.env`:
 
     cd backend/Api
     dotnet restore
     $env:ConnectionStrings__DefaultConnection = "Host=localhost;Port=5432;Database=vulnerability_management;Username=vms;Password=YOUR_DATABASE_PASSWORD"
+    dotnet user-secrets set "Authentication:Oidc:ClientSecret" "YOUR_KEYCLOAK_CLIENT_SECRET"
     dotnet run
 
-The port is listed in backend/Api/Properties/launchSettings.json
+The HTTP API runs on http://localhost:5264 (see
+`backend\Api\Properties\launchSettings.json`). To use it instead of the Docker
+API, create `frontend\.env.development.local` containing:
+
+    VITE_API_URL=http://localhost:5264
+
+Also add `http://localhost:5264/signin-oidc` and
+`http://localhost:5264/signout-callback-oidc` to the client's respective
+redirect lists, and start login at http://localhost:5264/auth/login.
+The API does not read the root `.env` for its OIDC client secret outside Docker;
+use .NET user secrets as shown above.
+
+Restart Vite after changing environment files. The frontend and backend run in
+separate terminals; leave the frontend on http://localhost:5173.
 
 Use the database name, user, and port from `.env` if you changed the defaults.
 `AppDbContext` is registered for dependency injection; entity classes are in
 `backend\Database\Entities`. The schema is created by EF Core migrations, which
 are applied automatically when the API starts in Development.
 
-### Database and API with Docker
+### API conventions
 
-With Docker Desktop running, from the repository root in PowerShell:
+- JSON property names are camelCase. Successful responses use the appropriate
+  `2xx` status; failed requests use `4xx` or `5xx` with Problem Details
+  (`status`, `title`, and optionally `detail` / `instance`). Do not return
+  errors inside a `200` response.
+- Reuse `frontend\src\api\client.ts` for typed requests and HTTP error handling.
+  Response types in `frontend\src\api\schema.ts` are generated from OpenAPI.
+  After changing an endpoint, start the Docker API and run `npm run api:generate`
+  from `frontend`, then commit the updated schema.
+- Development CORS allows only `http://localhost:5173`, for both Docker and
+  local backend runs. Other browser origins are not granted access. Configure
+  `Cors:AllowedOrigins` (or `Cors__AllowedOrigins__0` in the environment) for
+  other deployments; no origins are allowed by default outside Development.
+  CORS is a browser policy, not authentication.
 
-    Copy-Item .env.example .env
-    # Set POSTGRES_PASSWORD in .env before starting.
-    docker compose up --build -d
+## CI/CD
 
-PostgreSQL runs on localhost:5432. Tables are created by EF Core migrations when
-the API starts, and data is kept between runs.
-The API runs on http://localhost:8080, with Swagger at http://localhost:8080/swagger
-and a database health check at http://localhost:8080/health.
+`.github\workflows\ci.yml` runs on every push, pull request, and manual dispatch.
+It installs dependencies, lints the frontend, runs frontend and backend tests,
+builds both projects, and builds all three application container images.
 
-To run the backend locally instead, start only PostgreSQL with
-`docker compose up -d database`, then follow the Backend section.
+Frontend tests use Vitest (`npm test` from `frontend`). An empty suite is allowed
+for now; add `*.test.ts` or `*.test.tsx` files as tests are introduced. Backend
+tests run through `dotnet test Backend.slnx` from `backend`. `Api.Tests` exercises
+cookie authentication, OIDC challenges, CSRF-protected logout, and CORS with
+in-memory test hosting and static identity-provider metadata. It also covers
+service-layer identity validation and injected service delegation. Add future test
+projects to that solution so CI discovers them. Test failures block publishing.
+These tests do not need a database, running Keycloak, or `.env` file.
+
+The DAST job scans a disposable Compose stack and blocks publishing on
+High-severity findings or scan/setup errors. Medium/Low findings remain in the
+uploaded reports. Its Keycloak bootstrap credentials and OIDC client-secret
+placeholder are generated per run. It does not configure a realm or log in, so
+DAST coverage remains unauthenticated and does not cover protected business
+features. ZAP uses host networking and listens on proxy port `8090` to avoid
+conflicting with the API on port `8080`; scan target URLs are unchanged.
+
+After all checks pass on `master` (push or manual dispatch), CI publishes:
+
+- `ghcr.io/matej-grubisic/vulnerability-management-system/frontend`
+- `ghcr.io/matej-grubisic/vulnerability-management-system/api`
+- `ghcr.io/matej-grubisic/vulnerability-management-system/migrator`
+
+Each image receives `latest` and `sha-<full-commit-sha>` tags. Pull requests and
+other branches never publish images. Publishing uses the built-in `GITHUB_TOKEN`
+with `packages: write` permission; no registry password needs to be added to
+repository secrets. GitHub Actions must be enabled and organization policies
+must allow package creation. Existing GHCR packages must grant this repository
+Actions access if they were created separately.
+
+The published frontend uses the existing development-server Dockerfile, not a
+production web-server image. This pipeline publishes images; it does not deploy
+or restart any running environment.
 
 ## Resetting and migrating the development database
 

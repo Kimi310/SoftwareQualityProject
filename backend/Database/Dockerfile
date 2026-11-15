@@ -5,10 +5,12 @@ ENV PATH="$PATH:/root/.dotnet/tools"
 
 COPY Api/Api.csproj Api/
 COPY Database/Database.csproj Database/
+COPY Service/Service.csproj Service/
 RUN dotnet restore Api/Api.csproj
 
 COPY Api/ Api/
 COPY Database/ Database/
+COPY Service/ Service/
 RUN dotnet ef migrations bundle \
     --project Database/Database.csproj \
     --startup-project Api/Api.csproj \

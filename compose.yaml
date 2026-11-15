@@ -1,4 +1,32 @@
 services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.5.6
+    command: ["start-dev"]
+    ports:
+      - "127.0.0.1:6060:6060"
+    environment:
+      KC_HTTP_PORT: "6060"
+      KC_HOSTNAME: http://keycloak.vms.test:6060
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in the root .env file}
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+    networks:
+      default:
+        aliases:
+          - keycloak.vms.test
+
+  frontend:
+    build:
+      context: frontend
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:8080
+    depends_on:
+      api:
+        condition: service_started
+
   migrator:
     build:
       context: backend
@@ -16,8 +44,14 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
+      Authentication__Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:-}
+      DataProtection__KeysPath: /var/lib/vms/keys
       ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
+    volumes:
+      - api_keys:/var/lib/vms/keys
     depends_on:
+      keycloak:
+        condition: service_started
       migrator:
         condition: service_completed_successfully
 
@@ -41,3 +75,5 @@ services:
 
 volumes:
   postgres_data:
+  keycloak_data:
+  api_keys:
