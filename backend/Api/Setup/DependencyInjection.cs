@@ -1,6 +1,7 @@
 using Api.Authentication;
 using Api.Errors;
 using Database;
+using Database.Repositories;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -10,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Service.Interfaces;
+using Service.Exceptions;
 using Service.Services;
 
 namespace Api.Setup;
@@ -34,10 +36,11 @@ public static class DependencyInjection
 
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IUserRepository, UserRepository>();
 
         ConfigureAuthentication(services, configuration, environment);
 
-        services.AddEndpointsApiExplorer();
+        services.AddControllers();
         services.AddSwaggerGen();
         services.AddHealthChecks().AddDbContextCheck<AppDbContext>("database");
 
@@ -123,14 +126,28 @@ public static class DependencyInjection
                 options.NonceCookie.SameSite = SameSiteMode.Lax;
                 options.NonceCookie.SecurePolicy = securePolicy;
 
-                options.Events.OnTicketReceived = context =>
+                options.Events.OnTicketReceived = async context =>
                 {
+                    try
+                    {
+                        await context.HttpContext.RequestServices.GetRequiredService<ICurrentUserService>()
+                            .GetCurrentUserAsync(context.Principal
+                                ?? throw new InvalidSessionException(), context.HttpContext.RequestAborted);
+                    }
+                    catch (InactiveUserException)
+                    {
+                        context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                            .CreateLogger("Authentication").LogWarning("Inactive application account denied sign-in.");
+                        context.HandleResponse();
+                        await Results.Problem(statusCode: StatusCodes.Status403Forbidden,
+                            title: "Your application account is inactive.").ExecuteAsync(context.HttpContext);
+                        return;
+                    }
                     // This app only needs the ID token for Keycloak's logout hint, not API/refresh tokens.
                     if (context.Properties is { } properties)
                     {
                         properties.StoreTokens(properties.GetTokens().Where(token => token.Name == "id_token").ToArray());
                     }
-                    return Task.CompletedTask;
                 };
                 options.Events.OnRemoteFailure = context =>
                 {

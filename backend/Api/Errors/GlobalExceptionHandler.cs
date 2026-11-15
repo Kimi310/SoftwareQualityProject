@@ -1,21 +1,34 @@
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Service.Exceptions;
 
 namespace Api.Errors;
 
-//safety net - needs to be updated with the possible errors 
 public sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
   public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken ct)
   {
-    logger.LogError(exception, "Unhandled exception on {Method} {Path}",
-        context.Request.Method, context.Request.Path);
+    var (status, title) = exception switch
+    {
+      InvalidSessionException => (StatusCodes.Status401Unauthorized, "Invalid session. Please sign in again."),
+      InactiveUserException => (StatusCodes.Status403Forbidden, "Your application account is inactive."),
+      _ => (StatusCodes.Status500InternalServerError, "An unexpected error occurred.")
+    };
 
-    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    if (status == StatusCodes.Status500InternalServerError)
+      logger.LogError(exception, "Unhandled exception on {Method} {Path}",
+          context.Request.Method, context.Request.Path);
+    else
+      logger.LogWarning(exception, "Authentication rejected on {Method} {Path}",
+          context.Request.Method, context.Request.Path);
+
+    context.Response.StatusCode = status;
+    if (exception is InvalidSessionException or InactiveUserException)
+      context.Response.Headers.CacheControl = "no-store";
     await context.Response.WriteAsJsonAsync(new ProblemDetails
     {
-      Status = StatusCodes.Status500InternalServerError,
-      Title = "An unexpected error occurred.",
+      Status = status,
+      Title = title,
       Instance = context.Request.Path
     }, options: null, contentType: "application/problem+json", cancellationToken: ct);
 

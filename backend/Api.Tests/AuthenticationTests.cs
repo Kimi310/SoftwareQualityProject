@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.IdentityModel.Tokens.Jwt;
 using Api.Authentication;
+using Api.Dto;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -140,6 +141,8 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
         Assert.Equal("test-subject", user.Subject);
         Assert.Equal("test", user.Username);
         Assert.Null(user.Email);
+        Assert.True(user.Id > 0);
+        Assert.Equal("pending", user.Role);
         Assert.DoesNotContain("test-id-token", await response.Content.ReadAsStringAsync());
     }
 
@@ -163,6 +166,47 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
         Assert.NotNull(user);
         Assert.Equal("service-subject", user.Subject);
         Assert.Equal("test-subject", service.Principal?.FindFirstValue("sub"));
+    }
+
+    [Fact]
+    public async Task InactiveAccountDoesNotReceiveASessionOnSignIn()
+    {
+        using var application = _application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(
+                new TestUserRepository { Active = false }))));
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var login = await client.GetAsync("/auth/login");
+        var authorization = QueryHelpers.ParseQuery(Assert.IsType<Uri>(login.Headers.Location).Query);
+        using var callback = new HttpRequestMessage(HttpMethod.Get,
+            QueryHelpers.AddQueryString("/signin-oidc", new Dictionary<string, string?>
+            {
+                ["code"] = authorization["nonce"], ["state"] = authorization["state"]
+            }));
+        callback.Headers.Add("Cookie", string.Join("; ",
+            login.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0])));
+        using var response = await client.SendAsync(callback);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
+            cookie => cookie.StartsWith("vms.session"));
+    }
+
+    [Fact]
+    public async Task InactiveAccountCannotInitializeFrontendSession()
+    {
+        using var application = _application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(
+                new TestUserRepository { Active = false }))));
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var request = AuthenticatedRequest(HttpMethod.Get, "/auth/me", services: application.Services);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
@@ -302,11 +346,12 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
     {
         public ClaimsPrincipal? Principal { get; private set; }
 
-        public AuthenticatedUser GetCurrentUser(ClaimsPrincipal principal)
+        public Task<AuthenticatedUser> GetCurrentUserAsync(
+            ClaimsPrincipal principal, CancellationToken cancellationToken)
         {
             Principal = principal;
-            return new AuthenticatedUser(
-                "https://identity.example.test", "service-subject", "test", null, null);
+            return Task.FromResult(new AuthenticatedUser(
+                "https://identity.example.test", "service-subject", "test", null, null, 1, "test", "pending"));
         }
     }
 }
@@ -328,6 +373,7 @@ public sealed class AuthenticationApplication : WebApplicationFactory<Program>
         builder.UseSetting("Cors:AllowedOrigins:0", "https://frontend.example.test");
         builder.ConfigureServices(services =>
         {
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(new TestUserRepository()));
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
             services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
             {

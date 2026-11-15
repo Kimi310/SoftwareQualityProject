@@ -5,5 +5,5 @@ namespace Service.Interfaces;
 
 public interface ICurrentUserService
 {
-    AuthenticatedUser GetCurrentUser(ClaimsPrincipal principal);
+    Task<AuthenticatedUser> GetCurrentUserAsync(ClaimsPrincipal principal, CancellationToken cancellationToken);
 }
