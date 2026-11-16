@@ -3,6 +3,9 @@ using Api.Errors;
 using Database;
 using Database.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Globalization;
+using System.Threading.RateLimiting;
 using Service.Interfaces;
 using Service.Services;
 
@@ -29,9 +32,36 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IPublicReportRepository, PublicReportRepository>();
         services.AddScoped<KeycloakAuthenticationEvents>();
 
         AuthenticationConfiguration.Configure(services, configuration, environment);
+
+        services.AddRateLimiter(options =>
+        {
+            options.AddPolicy("public-reports", context =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 5,
+                        Window = TimeSpan.FromMinutes(10),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
+            options.OnRejected = async (context, cancellationToken) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+
+                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("PublicReporting").LogWarning("Public report submission rate limit exceeded.");
+                await Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
+                    title: "Too many submissions. Please try again later.")
+                    .ExecuteAsync(context.HttpContext);
+            };
+        });
 
         services.AddControllers();
         services.AddSwaggerGen();
