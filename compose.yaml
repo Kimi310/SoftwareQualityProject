@@ -1,7 +1,7 @@
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.5.6
-    command: ["start-dev"]
+    command: ["start-dev", "--import-realm"]
     ports:
       - "127.0.0.1:6060:6060"
     environment:
@@ -9,8 +9,10 @@ services:
       KC_HOSTNAME: http://keycloak.vms.test:6060
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in the root .env file}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in the root .env file}
     volumes:
       - keycloak_data:/opt/keycloak/data
+      - ./keycloak:/opt/keycloak/data/import:ro
     networks:
       default:
         aliases:
@@ -44,7 +46,7 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      Authentication__Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:-}
+      Authentication__Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in the root .env file}
       DataProtection__KeysPath: /var/lib/vms/keys
       ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
     volumes:

@@ -214,6 +214,8 @@
 }
 
 .submit-btn {
+  text-align: center;
+  text-decoration: none;
   margin-top: 10px;
   padding: 18px 28px;
   background: linear-gradient(135deg, #0a2a32 0%, #0d3a44 50%, #0a2a32 100%);
@@ -229,6 +231,15 @@
   transition: all 0.25s;
   position: relative;
   overflow: hidden;
+}
+
+.login-form p {
+  color: #a8c8d8;
+  line-height: 1.5;
+}
+
+.login-form a:not(.submit-btn) {
+  color: #64d6e8;
 }
 
 .submit-btn::before {

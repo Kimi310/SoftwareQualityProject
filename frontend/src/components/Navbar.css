@@ -13,6 +13,16 @@
 .navbar-links a { color: var(--muted); text-decoration: none; }
 .navbar-links a:hover,
 .navbar-links a.active { color: var(--accent); }
+.navbar-links button {
+  color: var(--muted);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.navbar-links button:hover { color: var(--accent); }
+.navbar-links button:disabled { opacity: 0.6; cursor: wait; }
 
 @media (max-width: 600px) {
   .navbar { flex-direction: column; align-items: flex-start; }

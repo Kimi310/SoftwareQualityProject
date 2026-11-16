@@ -5,4 +5,7 @@ public sealed record AuthenticatedUser(
     string Subject,
     string? Username,
     string? Name,
-    string? Email);
+    string? Email,
+    int Id,
+    string DisplayName,
+    string Role);

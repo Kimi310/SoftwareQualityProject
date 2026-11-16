@@ -1,4 +1,3 @@
-using Api.Authentication;
 using Api.Setup;
 using Database;
 using Microsoft.EntityFrameworkCore;
@@ -37,7 +36,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapHealthChecks("/health").AllowAnonymous();
-app.MapAuthEndpoints();
+app.MapControllers();
 
 app.Run();
 

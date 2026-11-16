@@ -3,10 +3,13 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.IdentityModel.Tokens.Jwt;
+using System.Text.Json;
 using Api.Authentication;
+using Api.Dto;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -20,6 +23,7 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Service.Dto;
 using Service.Interfaces;
+using Service.Authorization;
 
 namespace Api.Tests;
 
@@ -140,6 +144,8 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
         Assert.Equal("test-subject", user.Subject);
         Assert.Equal("test", user.Username);
         Assert.Null(user.Email);
+        Assert.True(user.Id > 0);
+        Assert.Equal("pending", user.Role);
         Assert.DoesNotContain("test-id-token", await response.Content.ReadAsStringAsync());
     }
 
@@ -163,6 +169,142 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
         Assert.NotNull(user);
         Assert.Equal("service-subject", user.Subject);
         Assert.Equal("test-subject", service.Principal?.FindFirstValue("sub"));
+    }
+
+    [Fact]
+    public async Task ConflictingKeycloakRolesDoNotIssueASession()
+    {
+        using var application = new AuthenticationApplication
+        {
+            Roles = [ApplicationRoles.Analyst, ApplicationRoles.Pm]
+        };
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var response = await CompleteLoginAsync(client);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
+            cookie => cookie.StartsWith("vms.session"));
+    }
+
+    [Theory]
+    [InlineData("analyst", "analyst")]
+    [InlineData("developer", "developer")]
+    [InlineData("pm", "pm")]
+    [InlineData("auditor", "auditor")]
+    [InlineData("admin", "pending")]
+    [InlineData("analyst,admin", "analyst")]
+    [InlineData("analyst,analyst", "analyst")]
+    [InlineData(null, "pending")]
+    public async Task KeycloakRolesAreMappedIntoTheCookieAndCurrentUser(string? roles, string expectedRole)
+    {
+        using var application = new AuthenticationApplication { Roles = roles?.Split(',') ?? [] };
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var response = await CompleteLoginAsync(client);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var cookieHeader = string.Join("; ", response.Headers.GetValues("Set-Cookie")
+            .Where(cookie => cookie.StartsWith("vms.session")).Select(cookie => cookie.Split(';')[0]));
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Cookie = cookieHeader;
+        var options = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var cookie = options.CookieManager.GetRequestCookie(context, options.Cookie.Name!);
+        var ticket = options.TicketDataFormat.Unprotect(Assert.IsType<string>(cookie));
+        Assert.NotNull(ticket);
+        var mappedRoles = ticket.Principal.FindAll(ApplicationRoles.ClaimType).Select(claim => claim.Value).ToArray();
+        Assert.All(mappedRoles, role => Assert.True(ApplicationRoles.IsRecognized(role)));
+        Assert.Equal(expectedRole != ApplicationRoles.Pending, ticket.Principal.IsInRole(expectedRole));
+        Assert.Equal(expectedRole == ApplicationRoles.Pm, ticket.Principal.IsInRole(ApplicationRoles.Pm));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/auth/me");
+        request.Headers.Add("Cookie", cookieHeader);
+        using var me = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        var user = await me.Content.ReadFromJsonAsync<CurrentUserResponse>();
+        Assert.Equal(expectedRole, user?.Role);
+    }
+
+    [Theory]
+    [InlineData(ApplicationPolicies.ViewFindings, "analyst,developer,pm,auditor")]
+    [InlineData(ApplicationPolicies.CreateFinding, "analyst,pm")]
+    [InlineData(ApplicationPolicies.UpdateFinding, "analyst,developer,pm")]
+    [InlineData(ApplicationPolicies.AssignFinding, "analyst,pm")]
+    [InlineData(ApplicationPolicies.ManageSla, "pm")]
+    [InlineData(ApplicationPolicies.ManageUserRoles, "pm")]
+    [InlineData(ApplicationPolicies.ReadAuditTrail, "pm,auditor")]
+    public async Task PoliciesMatchTheSpecifiedRolePermissions(string policy, string allowedRoles)
+    {
+        using var scope = _application.Services.CreateScope();
+        var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
+        foreach (var role in new[] { "analyst", "developer", "pm", "auditor", "pending", "admin" })
+        {
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ApplicationRoles.ClaimType, role)], "test", "name", ApplicationRoles.ClaimType));
+            var result = await authorization.AuthorizeAsync(principal, null, policy);
+            Assert.Equal(allowedRoles.Split(',').Contains(role), result.Succeeded);
+        }
+        var anonymous = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Pm)], null, "name", ApplicationRoles.ClaimType));
+        Assert.False((await authorization.AuthorizeAsync(anonymous, null, policy)).Succeeded);
+    }
+
+    private static async Task<HttpResponseMessage> CompleteLoginAsync(HttpClient client)
+    {
+        using var login = await client.GetAsync("/auth/login");
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        var authorization = QueryHelpers.ParseQuery(Assert.IsType<Uri>(login.Headers.Location).Query);
+        using var callback = new HttpRequestMessage(HttpMethod.Get,
+            QueryHelpers.AddQueryString("/signin-oidc", new Dictionary<string, string?>
+            {
+                ["code"] = authorization["nonce"], ["state"] = authorization["state"]
+            }));
+        callback.Headers.Add("Cookie", string.Join("; ",
+            login.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0])));
+        return await client.SendAsync(callback);
+    }
+
+    [Fact]
+    public async Task InactiveAccountDoesNotReceiveASessionOnSignIn()
+    {
+        using var application = _application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(
+                new TestUserRepository { Active = false }))));
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var login = await client.GetAsync("/auth/login");
+        var authorization = QueryHelpers.ParseQuery(Assert.IsType<Uri>(login.Headers.Location).Query);
+        using var callback = new HttpRequestMessage(HttpMethod.Get,
+            QueryHelpers.AddQueryString("/signin-oidc", new Dictionary<string, string?>
+            {
+                ["code"] = authorization["nonce"], ["state"] = authorization["state"]
+            }));
+        callback.Headers.Add("Cookie", string.Join("; ",
+            login.Headers.GetValues("Set-Cookie").Select(cookie => cookie.Split(';')[0])));
+        using var response = await client.SendAsync(callback);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(response.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [],
+            cookie => cookie.StartsWith("vms.session"));
+    }
+
+    [Fact]
+    public async Task InactiveAccountCannotInitializeFrontendSession()
+    {
+        using var application = _application.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(
+                new TestUserRepository { Active = false }))));
+        using var client = application.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
+        });
+        using var request = AuthenticatedRequest(HttpMethod.Get, "/auth/me", services: application.Services);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
@@ -302,11 +444,12 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
     {
         public ClaimsPrincipal? Principal { get; private set; }
 
-        public AuthenticatedUser GetCurrentUser(ClaimsPrincipal principal)
+        public Task<AuthenticatedUser> GetCurrentUserAsync(
+            ClaimsPrincipal principal, CancellationToken cancellationToken)
         {
             Principal = principal;
-            return new AuthenticatedUser(
-                "https://identity.example.test", "service-subject", "test", null, null);
+            return Task.FromResult(new AuthenticatedUser(
+                "https://identity.example.test", "service-subject", "test", null, null, 1, "test", "pending"));
         }
     }
 }
@@ -314,6 +457,7 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
 public sealed class AuthenticationApplication : WebApplicationFactory<Program>
 {
     public const string FrontendUrl = "https://frontend.example.test/";
+    public string[] Roles { get; init; } = [];
     private readonly RsaSecurityKey _signingKey = new(RSA.Create(2048)) { KeyId = "test-key" };
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -328,6 +472,7 @@ public sealed class AuthenticationApplication : WebApplicationFactory<Program>
         builder.UseSetting("Cors:AllowedOrigins:0", "https://frontend.example.test");
         builder.ConfigureServices(services =>
         {
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(new TestUserRepository()));
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
             services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, options =>
             {
@@ -340,7 +485,7 @@ public sealed class AuthenticationApplication : WebApplicationFactory<Program>
                 };
                 configuration.SigningKeys.Add(_signingKey);
                 options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
-                options.Backchannel = new HttpClient(new TokenEndpointHandler(_signingKey));
+                options.Backchannel = new HttpClient(new TokenEndpointHandler(_signingKey, Roles));
             });
         });
     }
@@ -354,7 +499,7 @@ public sealed class AuthenticationApplication : WebApplicationFactory<Program>
         }
     }
 
-    private sealed class TokenEndpointHandler(RsaSecurityKey signingKey) : HttpMessageHandler
+    private sealed class TokenEndpointHandler(RsaSecurityKey signingKey, string[] roles) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -372,6 +517,8 @@ public sealed class AuthenticationApplication : WebApplicationFactory<Program>
                 [
                     new Claim("sub", "test-subject"),
                     new Claim("preferred_username", "test"),
+                    new Claim(ApplicationRoles.KeycloakClaim, JsonSerializer.Serialize(roles), JsonClaimValueTypes.JsonArray),
+                    new Claim(ApplicationRoles.ClaimType, "pm"),
                     new Claim("nonce", form["code"].ToString()),
                     new Claim("iat", new DateTimeOffset(now).ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
                 ],

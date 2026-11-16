@@ -1,8 +1,12 @@
-import { useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom'
+import { useAuth } from '../auth/context'
+import { authUrl } from '../auth/session'
+import { SignOutButton } from '../auth/SignOutButton'
 import './LoginPage.css'
 
 export function LoginPage() {
-  const navigate = useNavigate();
+  const { session, refresh } = useAuth()
+  if (session.status === 'authenticated') return <Navigate to="/" replace />
   
   return (
     <>
@@ -20,42 +24,17 @@ export function LoginPage() {
             <span className="header-right">Control</span>
           </header>
           <div className="login-frame">
-            <form className="login-form" onSubmit={(e) => {
-              e.preventDefault()
-              //just until real auth is setup
-              navigate('/')
-            }}>
-              <div className="form-group">
-                <label htmlFor="email">Email</label>
-                <input
-                  type="email"
-                  id="email"
-                  name="email"
-                  placeholder="you@example.com"
-                  autoComplete="email"
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="password">Password</label>
-                <input
-                  type="password"
-                  id="password"
-                  name="password"
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                />
-              </div>
-              <div className="form-options">
-                <label className="checkbox-wrapper">
-                  <input type="checkbox" name="remember" />
-                  <span>Remember me</span>
-                </label>
-                
-                <a href="#" className="forgot-link">Forgot password?</a>
-                {/* replace above later with <Link to="/forgot-password"> */}
-              </div>
-              <button type="submit" className="submit-btn">Sign In</button>
-            </form>
+            <div className="login-form">
+              <p>Your password is entered securely on Keycloak's login page, not in this app.</p>
+              {session.status === 'loading' && <p role="status">Checking your session...</p>}
+              {session.status === 'error' && <>
+                <p role="alert">{session.error}</p>
+                <button type="button" onClick={refresh}>Retry session check</button>
+                <SignOutButton />
+              </>}
+              <a href={authUrl('/auth/login')} className="submit-btn">Sign in with Keycloak</a>
+              <Link to="/reporting">Report a vulnerability without signing in</Link>
+            </div>
           </div>
           <footer className="login-footer">
             <span className="footer-left">Made</span>

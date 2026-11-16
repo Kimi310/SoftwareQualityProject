@@ -5,14 +5,20 @@ import { DashboardPage } from './pages/DashboardPage'
 import { FindingsPage } from './pages/FindingsPage'
 import { ReportingPage } from './pages/ReportingPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { RequireAuth } from './auth/RequireAuth'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   {
     element: <AppLayout />,
     children: [
-      { path: '/', element: <DashboardPage /> },
-      { path: '/findings', element: <FindingsPage /> },
+      {
+        element: <RequireAuth />,
+        children: [
+          { path: '/', element: <DashboardPage /> },
+          { path: '/findings', element: <FindingsPage /> },
+        ],
+      },
       { path: '/reporting', element: <ReportingPage /> },
     ],
   },
