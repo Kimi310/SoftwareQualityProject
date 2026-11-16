@@ -1,0 +1,51 @@
+.reporting-page {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 0 20px 40px;
+  text-align: left;
+}
+
+.reporting-page p {
+  margin-bottom: 16px;
+}
+
+.reporting-page fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.reporting-page input,
+.reporting-page textarea,
+.reporting-page select,
+.reporting-page button {
+  font: inherit;
+  color: var(--text-h);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 10px;
+}
+
+.reporting-page textarea {
+  resize: vertical;
+}
+
+.reporting-page button {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  cursor: pointer;
+}
+
+.reporting-page .report-error {
+  color: light-dark(#a51d27, #ff9a9e);
+  font-size: 0.9rem;
+}
+
+.reporting-page [aria-invalid='true'] {
+  border-color: light-dark(#a51d27, #ff9a9e);
+}

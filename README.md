@@ -176,6 +176,35 @@ Repeated logins never reactivate a disabled user. Inactive users receive `403` o
 but can still sign out. The frontend route guard is session UX, not a substitute
 for backend business authorization.
 
+### Public vulnerability reporting
+
+Open `http://localhost:5173/reporting` without an account to submit a vulnerability.
+The form collects a title (200 characters), description (10,000), affected
+asset/component (200), severity (`critical`, `high`, `medium`, or `low`), and
+contact email (254). React and the API validate required fields and input limits.
+
+`POST /public/reports` accepts a JSON body with `title`, `description`,
+`affectedAsset`, `severity`, and `reporterEmail`. The API saves the finding with
+status `new`, source `external`, and the current UTC date as its discovery date.
+The affected asset is saved as a new, unverified asset name for later triage;
+the public form does not list or modify existing assets. No reporter account,
+assignee, or due date is set. The asset and finding are saved atomically.
+
+Successful requests return `204` with no finding ID, details, or retrieval URL,
+and the form displays an acknowledgement. Validation failures return field-level
+`400` errors. There is no public read endpoint; existing authenticated pages and
+API authorization remain protected. Submitted text is treated as plain text,
+not HTML, and is never fetched as a URL.
+
+The endpoint limits request bodies to 64 KiB and allows five attempts per remote
+IP per ten-minute window, with no queue. Excess requests return `429` and
+`Retry-After`. Limits are in-memory for a single API instance and reset on restart;
+multi-instance deployments need shared or gateway-level abuse controls. Behind
+a proxy, configure trusted proxy forwarding before using client IPs for limits.
+The frontend omits authentication cookies on this public request; HTML form
+content types are rejected, so this endpoint does not require the authenticated
+session's CSRF token. Use HTTPS in production to protect report details and email.
+
 ### Keycloak role claims and application policies
 
 Startup import creates the client roles `analyst`, `developer`, `pm`, and
