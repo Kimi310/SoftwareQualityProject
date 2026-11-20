@@ -1,0 +1,38 @@
+.findings-page {
+  padding: 0 20px 40px;
+}
+
+.findings-page > section {
+  margin: 24px auto;
+}
+
+.findings-table {
+  overflow-x: auto;
+  margin: 24px 0;
+  text-align: left;
+}
+
+.findings-table table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.findings-table th,
+.findings-table td {
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.findings-page button {
+  padding: 8px 12px;
+  margin: 8px;
+  font: inherit;
+}
+
+.findings-page nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
