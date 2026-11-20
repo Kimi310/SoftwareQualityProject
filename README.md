@@ -205,11 +205,14 @@ The frontend omits authentication cookies on this public request; HTML form
 content types are rejected, so this endpoint does not require the authenticated
 session's CSRF token. Use HTTPS in production to protect report details and email.
 
-### Manual finding creation
+### Findings list and reporting
 
-Analysts and PMs can choose **New finding** on `/findings`. This reuses the public
-reporting form's fields, length limits, and severity validation, without requiring
-a contact email. The API sets status to `new`, discovery date to today (UTC), source
+Use the reporting form at `/reporting` to submit findings. The `/findings` page
+is a read-only register with no separate creation form.
+
+The existing Analyst/PM API endpoint `POST /findings` remains available for
+authenticated clients. It uses the reporting form's field limits and severity
+validation, without requiring a contact email. The API sets status to `new`, discovery date to today (UTC), source
 to `internal`, and reporter to the current application user. Clients cannot choose
 the reporter, source, status, assignee, or due date. Each submission creates an
 asset entry for later triage, using the same atomic save as public reports.
@@ -217,8 +220,8 @@ asset entry for later triage, using the same atomic save as public reports.
 `POST /findings` requires the `CreateFinding` policy, an active application account,
 and a session-bound `X-CSRF-TOKEN` obtained from `/auth/csrf`. A valid request returns
 `201` with a finding summary. `GET /findings?page=1` requires the `ViewFindings`
-policy and an active account; it returns up to 50 summaries, newest first. The list
-refreshes after creation. Summaries exclude descriptions and reporter email.
+policy and an active account; it returns up to 50 summaries, newest first.
+Summaries exclude descriptions and reporter email.
 Developers and Auditors can view but cannot create; pending users and anonymous
 reporters cannot access the list. Public reporting remains available separately.
 
