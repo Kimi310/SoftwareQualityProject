@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../api/client'
+import { Icon } from './Icon'
 import { reportLimits, severities, validateReport, type PublicReport, type ReportErrors } from '../reporting/submission'
 import '../pages/ReportingPage.css'
 
@@ -68,24 +69,35 @@ export function FindingForm({ mode, onSubmit, onSuccess }: {
   }
 
   return (
-    <form className="reporting-page" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
+    <form className="finding-form" onSubmit={handleSubmit} noValidate aria-busy={submitting}>
       <fieldset disabled={submitting}>
-        <legend>Vulnerability details</legend>
+        <legend className="sr-only">Vulnerability details</legend>
+        <div className="finding-field field-full">
         <label htmlFor="report-title">Title</label>
         <input id="report-title" name="title" required maxLength={reportLimits.title}
+          placeholder="A short, descriptive summary of the vulnerability"
           aria-invalid={Boolean(errors.title)} aria-describedby="report-title-error" />
         <span id="report-title-error" className="report-error">{errors.title}</span>
+        </div>
 
+        <div className="finding-field field-full">
         <label htmlFor="report-description">Description</label>
-        <textarea id="report-description" name="description" rows={8} required maxLength={reportLimits.description}
-          aria-invalid={Boolean(errors.description)} aria-describedby="report-description-error" />
+        <textarea id="report-description" name="description" rows={6} required maxLength={reportLimits.description}
+          placeholder="What did you find? Include the impact and steps to reproduce."
+          aria-invalid={Boolean(errors.description)} aria-describedby="report-description-hint report-description-error" />
+        <span id="report-description-hint" className="field-hint">Up to 10,000 characters. Do not include passwords or access tokens.</span>
         <span id="report-description-error" className="report-error">{errors.description}</span>
+        </div>
 
+        <div className="finding-field">
         <label htmlFor="report-asset">Affected asset / component</label>
         <input id="report-asset" name="affectedAsset" required maxLength={reportLimits.affectedAsset}
+          placeholder="e.g. Customer portal / sign-in"
           aria-invalid={Boolean(errors.affectedAsset)} aria-describedby="report-asset-error" />
         <span id="report-asset-error" className="report-error">{errors.affectedAsset}</span>
+        </div>
 
+        <div className="finding-field">
         <label htmlFor="report-severity">Severity</label>
         <select id="report-severity" name="severity" defaultValue="" required
           aria-invalid={Boolean(errors.severity)} aria-describedby="report-severity-error">
@@ -95,16 +107,25 @@ export function FindingForm({ mode, onSubmit, onSuccess }: {
           </option>)}
         </select>
         <span id="report-severity-error" className="report-error">{errors.severity}</span>
+        </div>
 
-        {mode === 'public' && <>
+        {mode === 'public' && <div className="finding-field field-full">
           <label htmlFor="report-email">Contact email</label>
           <input id="report-email" name="reporterEmail" type="email" autoComplete="email" required
+            placeholder="you@example.com"
             maxLength={reportLimits.reporterEmail} aria-invalid={Boolean(errors.reporterEmail)}
-            aria-describedby="report-email-error" />
+            aria-describedby="report-email-hint report-email-error" />
+          <span id="report-email-hint" className="field-hint">A contact address for follow-up about this report.</span>
           <span id="report-email-error" className="report-error">{errors.reporterEmail}</span>
-        </>}
-        {failure && <p role="alert" className="report-error">{failure}</p>}
-        <button type="submit">{submitting ? 'Submitting...' : mode === 'public' ? 'Submit report' : 'Create finding'}</button>
+        </div>}
+        {failure && <p role="alert" className="notice notice-error field-full">{failure}</p>}
+        <div className="form-actions field-full">
+          <span>All fields are required.</span>
+          <button className="button-primary" type="submit">
+            {submitting ? 'Submitting...' : mode === 'public' ? 'Submit report' : 'Create finding'}
+            <Icon name="arrow" size={16} />
+          </button>
+        </div>
       </fieldset>
     </form>
   )

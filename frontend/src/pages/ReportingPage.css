@@ -1,51 +1,57 @@
-.reporting-page {
-  max-width: 700px;
-  margin: 0 auto;
-  padding: 0 20px 40px;
-  text-align: left;
-}
+.reporting-page { max-width: 880px; margin: 0 auto; }
+.reporting-page .page-heading { margin-bottom: 24px; }
+.reporting-intro { display: flex; align-items: flex-start; gap: 14px; padding: 20px 24px; margin-bottom: 24px; border: 1px solid var(--border); border-left: 3px solid var(--brand); border-radius: 4px; background: var(--surface); }
+.reporting-intro > svg { flex-shrink: 0; margin-top: 3px; color: var(--accent); }
+.reporting-intro strong { display: block; font-size: 13px; color: var(--text-h); margin-bottom: 4px; font-weight: 600; }
+.reporting-intro p { font-size: 12px; }
+.report-panel-heading { padding: 26px 32px 0; }
+.report-panel-heading h2 { font-size: 17px; }
+.report-panel-heading p { font-size: 12px; color: var(--muted); }
 
-.reporting-page p {
-  margin-bottom: 16px;
-}
-
-.reporting-page fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  min-width: 0;
-}
-
-.reporting-page input,
-.reporting-page textarea,
-.reporting-page select,
-.reporting-page button {
-  font: inherit;
-  color: var(--text-h);
-  background: var(--bg);
-  border: 1px solid var(--border);
+.finding-form { padding: 26px 32px 32px; }
+.finding-form fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.finding-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.field-full { grid-column: 1 / -1; }
+.finding-field label { color: var(--text-h); font-size: 13px; font-weight: 600; }
+.finding-form input,
+.finding-form textarea,
+.finding-form select {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #a6a6a6;
   border-radius: 4px;
-  padding: 10px;
+  background: var(--surface);
+  color: var(--text-h);
+  font-size: 14px;
+  line-height: 1.6;
+  transition: border-color 150ms, box-shadow 150ms;
 }
+.finding-form input::placeholder, .finding-form textarea::placeholder { color: var(--muted); }
+.finding-form textarea { resize: vertical; min-height: 140px; }
+.finding-form select { min-height: 47px; }
+.finding-form input:hover, .finding-form textarea:hover, .finding-form select:hover { border-color: #666; }
+.finding-form input:focus, .finding-form textarea:focus, .finding-form select:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 2px; }
+.field-hint { color: var(--muted); font-size: 11px; }
+.report-error { color: var(--danger); font-size: 12px; }
+.report-error:empty { display: none; }
+.finding-form [aria-invalid='true'] { border-color: var(--danger); }
+.form-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--border); padding-top: 24px; margin-top: 4px; }
+.form-actions > span { color: var(--muted); font-size: 11px; }
+.finding-form .notice { margin-bottom: 0; font-size: 13px; }
+.finding-form fieldset:disabled input,
+.finding-form fieldset:disabled textarea,
+.finding-form fieldset:disabled select { opacity: 0.6; }
+.report-received { text-align: center; padding: 64px 32px; max-width: 680px; margin: 32px auto; }
+.report-received .received-icon { display: inline-grid; place-items: center; padding: 18px; border-radius: 50%; background: #f1f8f3; color: var(--success); border: 1px solid #abcdb6; margin-bottom: 24px; }
+.report-received h1 { font-size: 32px; }
+.report-received p + p { margin-top: 12px; color: var(--muted); font-size: 13px; }
 
-.reporting-page textarea {
-  resize: vertical;
-}
-
-.reporting-page button {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  cursor: pointer;
-}
-
-.reporting-page .report-error {
-  color: light-dark(#a51d27, #ff9a9e);
-  font-size: 0.9rem;
-}
-
-.reporting-page [aria-invalid='true'] {
-  border-color: light-dark(#a51d27, #ff9a9e);
+@media (max-width: 640px) {
+  .finding-form { padding: 22px 20px; }
+  .finding-form fieldset { grid-template-columns: 1fr; gap: 20px; }
+  .report-panel-heading { padding: 22px 20px 0; }
+  .reporting-intro { padding: 18px; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .form-actions > span { text-align: center; }
+  .report-received { padding: 40px 24px; }
 }
