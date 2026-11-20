@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../auth/context'
 import { ApiError } from '../api/client'
+import { FindingForm } from '../components/FindingForm'
 import { Icon } from '../components/Icon'
-import { canViewFindings, loadFindings, type FindingSummary } from '../findings/findings'
+import { canCreateFinding, canViewFindings, createFinding, loadFindings, type FindingSummary } from '../findings/findings'
 import './FindingsPage.css'
 
 export function FindingsPage() {
@@ -14,6 +15,8 @@ export function FindingsPage() {
   const [findings, setFindings] = useState<FindingSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [saved, setSaved] = useState(false)
 
   useEffect(() => {
     if (!canView) return
@@ -57,7 +60,27 @@ export function FindingsPage() {
           <h1>Findings</h1>
           <p>A clear view of reported vulnerabilities, ready for your next action.</p>
         </div>
+        {canCreateFinding(role) && !creating && <button className="button-primary" type="button" onClick={() => {
+          setCreating(true)
+          setSaved(false)
+        }}><Icon name="plus" />New finding</button>}
       </header>
+      {creating && canCreateFinding(role) && <section className="panel finding-create">
+        <div className="finding-create-heading">
+          <div>
+            <p className="eyebrow">Internal submission</p>
+            <h2>New finding</h2>
+            <p>Start with the details. New findings are dated today (UTC) with status New.</p>
+          </div>
+          <button type="button" onClick={() => setCreating(false)}>Cancel</button>
+        </div>
+        <FindingForm mode="internal" onSubmit={createFinding} onSuccess={() => {
+          setCreating(false)
+          setSaved(true)
+          reload(1)
+        }} />
+      </section>}
+      {saved && <p className="notice notice-success" role="status"><Icon name="check" />Finding created.</p>}
       <section className="panel findings-register" aria-label="Findings register">
       <div className="register-heading">
         <div><Icon name="shield" /><h2>Vulnerability register</h2></div>

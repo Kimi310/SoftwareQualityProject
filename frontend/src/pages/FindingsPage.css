@@ -1,3 +1,9 @@
+.finding-create { margin-bottom: 28px; }
+.finding-create-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; padding: 28px 32px 0; }
+.finding-create-heading .eyebrow { margin-bottom: 8px; }
+.finding-create-heading p:not(.eyebrow) { font-size: 13px; }
+.finding-create .finding-form { padding: 24px 32px 32px; }
+
 .register-heading {
   display: flex;
   justify-content: space-between;
@@ -49,6 +55,8 @@
 .app-shell .findings-pagination button { padding: 7px 13px; font-size: 12px; background: transparent; }
 
 @media (max-width: 640px) {
+  .finding-create-heading { padding: 22px 20px 0; flex-wrap: wrap; }
+  .finding-create .finding-form { padding: 20px; }
   .register-heading { padding: 18px; }
   .register-heading > span { font-size: 10px; }
   .findings-pagination { justify-content: space-between; padding: 14px; gap: 8px; }
