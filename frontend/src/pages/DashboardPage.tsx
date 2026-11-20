@@ -33,7 +33,7 @@ export function DashboardPage() {
         <article className="panel workspace-card">
           <Icon name="report" size={26} />
           <h2>See something? Report it.</h2>
-          <p>Share a vulnerability through the public reporting form. No account is needed to submit a report.</p>
+          <p>Share a vulnerability through the public reporting form.</p>
           <Link to="/reporting">Report a vulnerability <Icon name="arrow" size={15} /></Link>
         </article>
       </div>

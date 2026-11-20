@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { useAuth } from '../auth/context'
 import { FindingForm } from '../components/FindingForm'
 import { Icon } from '../components/Icon'
 import { submitReport } from '../reporting/submission'
 
 export function ReportingPage() {
+  const { session } = useAuth()
   const [submitted, setSubmitted] = useState(false)
   if (submitted) return (
     <section className="panel report-received" role="status">
@@ -26,7 +28,7 @@ export function ReportingPage() {
       </header>
       <div className="reporting-intro">
         <Icon name="lock" size={20} />
-        <div><strong>No account needed. No public disclosure.</strong>
+        <div><strong>{session.status === 'anonymous' && 'No account needed. '}No public disclosure.</strong>
           <p>Your report is saved for review, not published. Please leave out passwords, access tokens, and unnecessary personal data.</p>
         </div>
       </div>
