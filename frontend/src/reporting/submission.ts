@@ -7,9 +7,10 @@ export type ReportErrors = Partial<Record<keyof PublicReport, string>>
 export const reportLimits = { title: 200, description: 10000, affectedAsset: 200, reporterEmail: 254 }
 export const severities = ['critical', 'high', 'medium', 'low'] as const
 
-export function validateReport(report: PublicReport): ReportErrors {
+export function validateReport(report: Partial<PublicReport>, mode: 'public' | 'internal' = 'public'): ReportErrors {
   const errors: ReportErrors = {}
   for (const field of ['title', 'description', 'affectedAsset', 'reporterEmail'] as const) {
+    if (field === 'reporterEmail' && mode === 'internal') continue
     const value = report[field]?.trim() ?? ''
     if (!value) errors[field] = 'This field is required.'
     else if (value.length > reportLimits[field])
@@ -17,7 +18,7 @@ export function validateReport(report: PublicReport): ReportErrors {
   }
   if (!severities.some(severity => severity === report.severity))
     errors.severity = 'Choose a severity.'
-  if (!errors.reporterEmail && !/^[^\s@]+@[^\s@]+$/.test(report.reporterEmail ?? ''))
+  if (mode === 'public' && !errors.reporterEmail && !/^[^\s@]+@[^\s@]+$/.test(report.reporterEmail ?? ''))
     errors.reporterEmail = 'Enter a valid email address.'
   return errors
 }

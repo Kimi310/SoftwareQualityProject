@@ -1,29 +1,109 @@
 .navbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--brand);
+  border-top: 5px solid #333;
+  border-bottom: 1px solid #db493e;
+  color: #241a18;
+}
+
+.navbar-inner {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 0 40px;
+  min-height: 76px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space);
-  padding: 0.75rem var(--space);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  gap: 28px;
 }
-.navbar-brand { font-weight: 700; }
-.navbar-links { display: flex; flex-wrap: wrap; gap: var(--space); }
-.navbar-links a { color: var(--muted); text-decoration: none; }
-.navbar-links a:hover,
-.navbar-links a.active { color: var(--accent); }
-.navbar-links button {
-  color: var(--muted);
-  background: none;
-  border: 0;
-  font: inherit;
-  cursor: pointer;
-  padding: 0;
-}
-.navbar-links button:hover { color: var(--accent); }
-.navbar-links button:disabled { opacity: 0.6; cursor: wait; }
 
-@media (max-width: 600px) {
-  .navbar { flex-direction: column; align-items: flex-start; }
+.navbar-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; flex-shrink: 0; }
+.navbar-mark {
+  display: grid;
+  place-items: center;
+  width: 39px;
+  height: 43px;
+  border: 1px solid #fff;
+  border-radius: 3px;
+  color: #fff;
+  font: 600 26px/1 var(--sans);
+}
+.navbar-brand strong { display: block; color: #241a18; font-size: 14px; letter-spacing: -0.3px; }
+.navbar-brand strong > span { font-weight: 400; margin-left: 4px; }
+.navbar-brand small { display: block; color: #241a18; font-size: 11px; margin-top: 2px; }
+
+.navbar-links { display: flex; align-items: center; gap: 6px; align-self: stretch; }
+.navbar-links a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #241a18;
+  padding: 10px 15px;
+  margin: auto 0;
+  border-radius: 3px;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms, color 150ms;
+}
+.navbar-links a:hover { color: #241a18; background: #ffffff40; }
+.navbar-links a.active { color: #241a18; background: #fff; }
+.navbar-links a.active::after {
+  content: '';
+  position: absolute;
+  bottom: -18px;
+  left: 16px;
+  right: 16px;
+  height: 2px;
+  background: #fff;
+}
+
+.navbar-account, .navbar-user { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.navbar-account { gap: 20px; }
+.navbar-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #241a18;
+  border-radius: 50%;
+  background: transparent;
+  color: #241a18;
+  font-size: 11px;
+  font-weight: 600;
+}
+.navbar-identity { min-width: 0; }
+.navbar-identity strong { display: block; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #241a18; font-size: 12px; font-weight: 600; }
+.navbar-identity small { display: block; font-size: 11px; text-transform: capitalize; }
+.navbar-session { font-size: 12px; }
+.navbar-account [role='alert'] { max-width: 230px; color: #241a18; font-size: 12px; }
+.app-shell .navbar-account button { background: transparent; border-color: #241a18; color: #241a18; padding: 7px 12px; white-space: nowrap; }
+.navbar :focus-visible { outline-color: #241a18; }
+
+@media (max-width: 1100px) {
+  .navbar-inner { padding: 0 24px; gap: 16px; }
+  .navbar-identity { display: none; }
+  .navbar-account { gap: 12px; }
+}
+
+@media (max-width: 760px) {
+  .navbar-inner { flex-wrap: wrap; gap: 0; padding: 16px 20px 0; }
+  .navbar-account { margin-left: auto; gap: 10px; }
+  .navbar-links { order: 3; width: 100%; gap: 8px; margin-top: 16px; padding-bottom: 10px; }
+  .navbar-links a { flex: 1; justify-content: center; padding: 9px 10px; }
+  .navbar-links a.active::after { bottom: -11px; }
+  .navbar-user { display: none; }
+}
+
+@media (max-width: 380px) {
+  .navbar-inner { padding-inline: 12px; }
+  .navbar-brand { gap: 8px; }
+  .navbar-brand strong { font-size: 12px; }
+  .navbar-mark { width: 32px; height: 36px; font-size: 22px; }
+  .navbar-account .button { padding-inline: 12px; }
+  .navbar-links a { padding-inline: 6px; font-size: 12px; }
 }

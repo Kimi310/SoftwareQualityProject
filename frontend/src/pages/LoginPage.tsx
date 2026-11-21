@@ -11,11 +11,10 @@ export function LoginPage() {
   return (
     <>
       <div className="login-page">
-        <div className="logo" aria-label="SEA & Students">
+        <div className="logo" aria-label="Group B">
           <span className="logo-mark">V</span>
           <div className="logo-text">
-            <span className="logo-text-line">SEA &</span>
-            <span className="logo-text-line">Students</span>
+            <span className="logo-text-line">Group B</span>
           </div>
         </div>
         <main className="login-content">

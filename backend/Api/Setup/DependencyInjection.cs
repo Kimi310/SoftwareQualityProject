@@ -33,6 +33,7 @@ public static class DependencyInjection
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IPublicReportRepository, PublicReportRepository>();
+        services.AddScoped<IFindingRepository, FindingRepository>();
         services.AddScoped<KeycloakAuthenticationEvents>();
 
         AuthenticationConfiguration.Configure(services, configuration, environment);
