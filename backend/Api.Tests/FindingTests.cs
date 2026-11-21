@@ -239,5 +239,9 @@ public sealed class FindingTests
             LastPage = page;
             return Task.FromResult<IReadOnlyList<FindingSummary>>(_summaries);
         }
+
+        public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new FindingSummaryStats(
+                new Dictionary<string, int>(), new Dictionary<string, int>(), 0, 0));
     }
 }

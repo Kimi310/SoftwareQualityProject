@@ -1,11 +1,36 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { useAuth } from '../auth/context'
-import { canViewFindings } from '../findings/findings'
+import { canViewFindings, loadDashboardSummary, type FindingSummaryStats } from '../findings/findings'
+import './DashboardPage.css'
 
 export function DashboardPage() {
   const { session } = useAuth()
   const canView = canViewFindings(session.user?.role)
+  const [summary, setSummary] = useState<FindingSummaryStats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!canView) return
+    const controller = new AbortController()
+    loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then(setSummary)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load dashboard'))
+      .finally(() => setLoading(false))
+    return () => controller.abort()
+  }, [canView, session.user?.id])
+
+  if (!canView) return (
+    <div className="notice notice-error" role="alert">
+      <Icon name="lock" />You do not have permission to view findings.
+    </div>
+  )
+
+  const severityOrder = ['critical', 'high', 'medium', 'low'] as const
+  const statusOrder = ['new', 'triaged', 'in progress', 'remediated', 'accepted risk'] as const
+
   return (
     <section>
       <header className="page-heading">
@@ -15,14 +40,44 @@ export function DashboardPage() {
           <p>A focused workspace for finding, reporting, and tracking vulnerabilities.</p>
         </div>
       </header>
-      <div className="panel dashboard-intro">
-        <p className="eyebrow">Vulnerability control. Made simple.</p>
-        <h2>Less noise. More clarity.</h2>
-        <p>Bring reports together, understand what is affected, and keep the next step in sight.</p>
-        {canView ? <Link className="button button-primary" to="/findings">
-          Open findings <Icon name="arrow" size={16} />
-        </Link> : <p className="notice">Your account is awaiting an application role. Contact your administrator for access to findings.</p>}
-      </div>
+
+      {loading && !summary && (
+        <div className="dashboard-skeleton" aria-busy="true">
+          {[...Array(4)].map((_, i) => <div key={i} className="skeleton-card" />)}
+          {[...Array(5)].map((_, i) => <div key={i} className="skeleton-card" />)}
+          <div className="skeleton-card" />
+        </div>
+      )}
+
+      {error && <div className="notice notice-error" role="alert">{error}</div>}
+
+      {summary && (
+        <div className="dashboard-summary">
+          {severityOrder.map(sev => {
+            const count = summary.bySeverity?.[sev] ?? 0
+            return (
+              <article key={sev} className={`summary-card ${sev}`}>
+                <p className="summary-value">{count}</p>
+                <p className="summary-label">{sev.charAt(0).toUpperCase() + sev.slice(1)}</p>
+              </article>
+            )
+          })}
+          {statusOrder.map(st => {
+            const count = summary.byStatus?.[st] ?? 0
+            return (
+              <article key={st} className="summary-card">
+                <p className="summary-value">{count}</p>
+                <p className="summary-label">{st.charAt(0).toUpperCase() + st.slice(1)}</p>
+              </article>
+            )
+          })}
+          <article className={`summary-card ${(summary.overdueCount ?? 0) > 0 ? 'overdue' : ''}`}>
+            <p className="summary-value">{summary.overdueCount ?? 0}</p>
+            <p className="summary-label">Overdue (SLA)</p>
+          </article>
+        </div>
+      )}
+
       <div className="workspace-cards">
         <article className="panel workspace-card">
           <Icon name="shield" size={26} />

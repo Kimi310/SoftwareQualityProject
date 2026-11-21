@@ -37,4 +37,27 @@ public sealed class FindingRepository(AppDbContext database) : IFindingRepositor
             .Select(finding => new FindingSummary(finding.Id, finding.Title, finding.Asset.Name,
                 finding.Severity, finding.DiscoveryDate, finding.Status, finding.Source))
             .ToListAsync(cancellationToken);
+
+    public async Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var closedStatuses = new[] { "remediated", "accepted risk" };
+
+        var findings = await database.Findings.AsNoTracking()
+            .Where(f => !closedStatuses.Contains(f.Status.ToLower()))
+            .Select(f => new { f.Severity, f.Status, f.DueAt })
+            .ToListAsync(cancellationToken);
+
+        var bySeverity = findings
+            .GroupBy(f => f.Severity.ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var byStatus = findings
+            .GroupBy(f => f.Status.ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.Count());
+
+        var overdueCount = findings.Count(f => f.DueAt.HasValue && f.DueAt.Value < now);
+
+        return new FindingSummaryStats(bySeverity, byStatus, overdueCount, findings.Count);
+    }
 }
