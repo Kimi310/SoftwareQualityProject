@@ -14,10 +14,16 @@ export function DashboardPage() {
 
   useEffect(() => {
     if (!canView) return
+    setError('')
     const controller = new AbortController()
     loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
       .then(setSummary)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load dashboard'))
+      .catch((e: unknown) => {
+        if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'CancellationError')) {
+          return
+        }
+        setError(e instanceof Error ? e.message : 'Failed to load dashboard')
+      })
       .finally(() => setLoading(false))
     return () => controller.abort()
   }, [canView, session.user?.id])

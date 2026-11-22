@@ -40,11 +40,11 @@
 }
 
 .summary-card.critical {
-  border-left: 4px solid var(--error);
+  border-left: 4px solid var(--danger);
 }
 
 .summary-card.high {
-  border-left: 4px solid var(--warning);
+  border-left: 4px solid #f59e0b;
 }
 
 .summary-card.medium {
@@ -56,7 +56,7 @@
 }
 
 .summary-card.overdue {
-  border-left: 4px solid var(--error);
+  border-left: 4px solid var(--danger);
   background: #fef2f2;
 }
 
