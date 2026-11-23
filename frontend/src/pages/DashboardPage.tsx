@@ -13,11 +13,13 @@ export function DashboardPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!canView) return
-    setError('')
-    const controller = new AbortController()
-    loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-      .then(setSummary)
+      if (!canView) return
+      const controller = new AbortController()
+      loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+        .then(data => {
+          setSummary(data)
+          setError('')
+        })
       .catch((e: unknown) => {
         if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'CancellationError')) {
           return
