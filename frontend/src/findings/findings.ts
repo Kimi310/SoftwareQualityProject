@@ -3,6 +3,7 @@ import type { components } from '../api/schema'
 
 export type FindingSummary = components['schemas']['FindingSummary']
 export type CreateFinding = components['schemas']['CreateFindingRequest']
+export type FindingSummaryStats = components['schemas']['FindingSummaryStats']
 
 export function canCreateFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
@@ -29,5 +30,11 @@ export async function createFinding(finding: CreateFinding) {
 export async function loadFindings(page: number, signal?: AbortSignal) {
   const { data } = await api.GET('/findings', { params: { query: { page } }, signal })
   if (!data) throw new Error('The API returned no findings list.')
+  return data
+}
+
+export async function loadDashboardSummary(signal?: AbortSignal) {
+  const { data } = await api.GET('/findings/summary', { signal: signal ?? AbortSignal.timeout(10000) })
+  if (!data) throw new Error('The API returned no dashboard summary.')
   return data
 }

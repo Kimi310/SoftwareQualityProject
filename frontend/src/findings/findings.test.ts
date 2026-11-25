@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
-import { canCreateFinding, canViewFindings, createFinding, loadFindings } from './findings'
+import { canCreateFinding, canViewFindings, createFinding, loadFindings, loadDashboardSummary } from './findings'
 import { validateReport } from '../reporting/submission'
 
 vi.mock('../api/client', async importOriginal => {
@@ -78,5 +78,29 @@ describe('authenticated finding requests', () => {
   it('does not present a failed list request as an empty list', async () => {
     vi.mocked(api.GET).mockRejectedValue(new ApiError(403))
     await expect(loadFindings(1)).rejects.toHaveProperty('status', 403)
+  })
+})
+describe('dashboard summary', () => {
+  it('fetches summary and returns typed data', async () => {
+    const mockStats = {
+      bySeverity: { critical: 2, high: 5 },
+      byStatus: { new: 3, triaged: 4 },
+      overdueCount: 1,
+      totalOpen: 7
+    }
+    vi.mocked(api.GET).mockResolvedValue({ data: mockStats, response: new Response() })
+    const result = await loadDashboardSummary()
+    expect(api.GET).toHaveBeenCalledWith('/findings/summary', expect.any(Object))
+    expect(result).toEqual(mockStats)
+  })
+
+  it('throws when API returns no data', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: null, response: new Response() })
+    await expect(loadDashboardSummary()).rejects.toThrow('The API returned no dashboard summary.')
+  })
+
+  it('throws when API call fails', async () => {
+    vi.mocked(api.GET).mockRejectedValue(new ApiError(403))
+    await expect(loadDashboardSummary()).rejects.toHaveProperty('status', 403)
   })
 })

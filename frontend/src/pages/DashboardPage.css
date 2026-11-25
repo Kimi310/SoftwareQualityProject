@@ -1,0 +1,75 @@
+.dashboard-skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.skeleton-card {
+  height: 80px;
+  background: linear-gradient(90deg, var(--surface) 25%, var(--border) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 8px;
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.dashboard-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.summary-card {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.summary-card.critical {
+  border-left: 4px solid var(--danger);
+}
+
+.summary-card.high {
+  border-left: 4px solid #f59e0b;
+}
+
+.summary-card.medium {
+  border-left: 4px solid #f59e0b;
+}
+
+.summary-card.low {
+  border-left: 4px solid var(--success);
+}
+
+.summary-card.overdue {
+  border-left: 4px solid var(--danger);
+  background: #fef2f2;
+}
+
+.summary-value {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--fg);
+}
+
+.summary-label {
+  font-size: 0.875rem;
+  color: var(--muted);
+  margin-top: 4px;
+  text-transform: capitalize;
+}

@@ -59,4 +59,16 @@ public sealed class FindingsController(
         await currentUserService.GetCurrentUserAsync(User, cancellationToken);
         return Ok(await findings.ListAsync(page, cancellationToken));
     }
+
+    [HttpGet("summary", Name = "GetFindingSummary")]
+    [Authorize(Policy = ApplicationPolicies.ViewFindings)]
+    [ProducesResponseType<FindingSummaryStats>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<FindingSummaryStats>> GetSummary(
+        CancellationToken cancellationToken)
+    {
+        await currentUserService.GetCurrentUserAsync(User, cancellationToken);
+        return Ok(await findings.GetSummaryStatsAsync(cancellationToken));
+    }
 }
