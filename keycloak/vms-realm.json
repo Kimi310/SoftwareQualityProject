@@ -3,6 +3,48 @@
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,
+  "users": [
+    {
+      "username": "test-analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "test-analyst@vms.test",
+      "firstName": "Test",
+      "lastName": "Analyst",
+      "credentials": [{ "type": "password", "value": "pass-analyst", "temporary": false }],
+      "clientRoles": { "vms-backend": ["analyst"] }
+    },
+    {
+      "username": "test-developer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "test-developer@vms.test",
+      "firstName": "Test",
+      "lastName": "Developer",
+      "credentials": [{ "type": "password", "value": "pass-developer", "temporary": false }],
+      "clientRoles": { "vms-backend": ["developer"] }
+    },
+    {
+      "username": "test-pm",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "test-pm@vms.test",
+      "firstName": "Test",
+      "lastName": "Pm",
+      "credentials": [{ "type": "password", "value": "pass-pm", "temporary": false }],
+      "clientRoles": { "vms-backend": ["pm"] }
+    },
+    {
+      "username": "test-auditor",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "test-auditor@vms.test",
+      "firstName": "Test",
+      "lastName": "Auditor",
+      "credentials": [{ "type": "password", "value": "pass-auditor", "temporary": false }],
+      "clientRoles": { "vms-backend": ["auditor"] }
+    }
+  ],
   "roles": {
     "client": {
       "vms-backend": [

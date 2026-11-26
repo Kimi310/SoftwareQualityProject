@@ -473,3 +473,22 @@ After changing it in `.env`, reset the database as described above.
 - `finding_attachments`: Evidence files attached to findings, such as screenshots, and who uploaded them.
 - `finding_links`: Connections between findings, such as duplicates or problems with the same cause.
 - `finding_audit_events`: A history of who changed a finding, what they changed, and when.
+
+
+## Users
+
+If you built docker beforehand remember to do:
+
+```
+docker compose down -v
+```
+to remove the volumes then build the docker again to make sure they apply
+
+
+
+| Username         | Password         | Role        |
+| ---------------- | ---------------- | ----------- |
+| `test-analyst`   | `pass-analyst`   | `analyst`   |
+| `test-developer` | `pass-developer` | `developer` |
+| `test-pm`        | `pass-pm`        | `pm`        |
+| `test-auditor`   | `pass-auditor`   | `auditor`   |
