@@ -8,7 +8,7 @@ public sealed class PublicReportRepository(IFindingRepository findings) : IPubli
     public async Task SubmitAsync(PublicVulnerabilityReport report, CancellationToken cancellationToken)
     {
         await findings.CreateAsync(
-            new FindingDetails(report.Title, report.Description, report.AffectedAsset, report.Severity),
+            new NewFinding(report.Title, report.Description, report.AffectedAsset, report.Severity),
             reportedByUserId: null, reporterEmail: report.ReporterEmail, cancellationToken);
     }
 }

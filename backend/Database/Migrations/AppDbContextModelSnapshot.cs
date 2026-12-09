@@ -122,6 +122,12 @@ namespace Database.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id")
                         .HasName("findings_pkey");
 
@@ -131,7 +137,10 @@ namespace Database.Migrations
 
                     b.HasIndex("ReportedByUserId");
 
-                    b.ToTable("findings", (string)null);
+                    b.ToTable("findings", null, t =>
+                        {
+                            t.HasCheckConstraint("findings_status_check", "status IN ('new', 'triaged', 'in progress', 'remediated', 'accepted risk')");
+                        });
                 });
 
             modelBuilder.Entity("Database.Entities.FindingAttachment", b =>

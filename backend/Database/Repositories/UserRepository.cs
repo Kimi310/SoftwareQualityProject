@@ -1,6 +1,7 @@
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -48,4 +49,11 @@ public sealed class UserRepository(AppDbContext database) : IUserRepository
             .Select(user => new ApplicationUser(user.Id, user.DisplayName, user.Role, user.IsActive == true))
             .SingleAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<AssignableUser>> ListAssignableAsync(CancellationToken cancellationToken) =>
+        await database.Users.AsNoTracking()
+            .Where(user => user.IsActive == true && ApplicationRoles.Assignable.Contains(user.Role))
+            .OrderBy(user => user.DisplayName)
+            .Select(user => new AssignableUser(user.Id, user.DisplayName, user.Role))
+            .ToListAsync(cancellationToken);
 }
