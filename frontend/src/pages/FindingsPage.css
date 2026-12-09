@@ -17,6 +17,9 @@
 .register-heading h2 { font-size: 14px; letter-spacing: 0; margin: 0; }
 .register-heading > span { color: var(--muted); font: 11px/1.5 var(--mono); white-space: nowrap; }
 .register-error { margin: 24px; }
+.register-tools { display: flex; align-items: center; gap: 18px; }
+.register-tools > span { color: var(--muted); font: 11px/1.5 var(--mono); white-space: nowrap; }
+.open-only { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
 
 .findings-table { overflow-x: auto; }
 .findings-table table { border-collapse: collapse; width: 100%; text-align: left; }
@@ -39,6 +42,11 @@
 .findings-table tbody tr:hover { background: #fafafa; }
 .finding-reference { display: block; color: var(--muted); font: 10px/1.6 var(--mono); letter-spacing: 0.6px; margin-bottom: 4px; }
 .finding-title { color: var(--text-h); font-weight: 600; font-size: 14px; }
+a.finding-title { text-decoration: none; }
+a.finding-title:hover { color: var(--accent); text-decoration: underline; }
+.finding-assignee { white-space: nowrap; }
+.findings-table .finding-date .badge-overdue { margin-left: 8px; }
+.muted { color: var(--muted); }
 .finding-asset { max-width: 240px; min-width: 150px; }
 .findings-table .finding-date { white-space: nowrap; font-size: 12px; color: var(--muted); }
 .finding-source { text-transform: capitalize; color: var(--muted); font-size: 12px; }
