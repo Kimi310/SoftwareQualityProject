@@ -224,6 +224,7 @@ public sealed class FindingTests
 
     [Theory]
     [InlineData(FindingAssignmentOutcome.InvalidAssignee, 400)]
+    [InlineData(FindingAssignmentOutcome.InvalidDueDate, 400)]
     [InlineData(FindingAssignmentOutcome.Conflict, 409)]
     [InlineData(FindingAssignmentOutcome.NotFound, 404)]
     public async Task RepositoryOutcomesMapToStatusCodes(FindingAssignmentOutcome outcome, int expectedStatus)
@@ -290,7 +291,7 @@ public sealed class FindingTests
 
     private static FindingDetail Detail() =>
         new(5, "Example", "Description", "Website", "high", new DateOnly(2026, 12, 1), "new", "internal",
-            AssignedToUserId: null, DueAt: null, IsOverdue: false,
+            AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false,
             CreatedAt: new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
             UpdatedAt: new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), Version: 41);
 
@@ -366,7 +367,7 @@ public sealed class FindingTests
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
                 reportedByUserId.HasValue ? "internal" : "external",
-                AssignedToUserId: null, DueAt: null, IsOverdue: false);
+                AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
         }
@@ -402,6 +403,7 @@ public sealed class FindingTests
                     Version = Detail.Version + 1
                 }),
                 FindingAssignmentOutcome.InvalidAssignee => FindingAssignmentResult.InvalidAssignee,
+                FindingAssignmentOutcome.InvalidDueDate => FindingAssignmentResult.InvalidDueDate,
                 FindingAssignmentOutcome.Conflict => FindingAssignmentResult.Conflict,
                 _ => FindingAssignmentResult.NotFound
             });

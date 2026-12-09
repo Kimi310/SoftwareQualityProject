@@ -175,7 +175,7 @@ public sealed class DashboardTests
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
                 reportedByUserId.HasValue ? "internal" : "external",
-                AssignedToUserId: null, DueAt: null, IsOverdue: false);
+                AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
         }

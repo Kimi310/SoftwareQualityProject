@@ -35,7 +35,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
 
         return new FindingSummary(finding.Id, finding.Title, finding.Asset.Name, finding.Severity,
             finding.DiscoveryDate, finding.Status, finding.Source,
-            AssignedToUserId: null, DueAt: null, IsOverdue: false);
+            AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
     }
 
     public async Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken)
@@ -48,21 +48,23 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
             .Select(finding => new
             {
                 finding.Id, finding.Title, AssetName = finding.Asset.Name, finding.Severity,
-                finding.DiscoveryDate, finding.Status, finding.Source, finding.AssignedToUserId, finding.DueAt
+                finding.DiscoveryDate, finding.Status, finding.Source, finding.AssignedToUserId,
+                AssignedToName = finding.AssignedToUser != null ? finding.AssignedToUser.DisplayName : null,
+                finding.DueAt
             })
             .ToListAsync(cancellationToken);
 
         return rows.Select(row => new FindingSummary(row.Id, row.Title, row.AssetName, row.Severity,
-                row.DiscoveryDate, row.Status, row.Source, row.AssignedToUserId, row.DueAt,
+                row.DiscoveryDate, row.Status, row.Source, row.AssignedToUserId, row.AssignedToName, row.DueAt,
                 FindingRules.IsOverdue(row.DueAt, row.Status, now)))
             .ToList();
     }
 
     public async Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken)
     {
-        var finding = await database.Findings.AsNoTracking().Include(f => f.Asset)
+        var finding = await database.Findings.AsNoTracking().Include(f => f.Asset).Include(f => f.AssignedToUser)
             .SingleOrDefaultAsync(f => f.Id == id, cancellationToken);
-        return finding is null ? null : ToDetail(finding, UtcNow);
+        return finding is null ? null : ToDetail(finding, UtcNow, finding.AssignedToUser?.DisplayName);
     }
 
     public async Task<FindingAssignmentResult> UpdateAssignmentAsync(
@@ -71,7 +73,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
         // One transaction covers the assignee check, the finding update and its audit rows.
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
-        var finding = await database.Findings.Include(f => f.Asset)
+        var finding = await database.Findings.Include(f => f.Asset).Include(f => f.AssignedToUser)
             .SingleOrDefaultAsync(f => f.Id == id, cancellationToken);
         if (finding is null)
             return FindingAssignmentResult.NotFound;
@@ -82,14 +84,17 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
 
         var now = UtcNow;
         var changed = false;
+        var displayedAssigneeName = finding.AssignedToUser?.DisplayName;
 
         if (update.AssignedToUserId is { } assignee && assignee != finding.AssignedToUserId)
         {
-            if (!await IsAssignableLockedAsync(assignee, cancellationToken))
+            var assigneeName = await LockAssignableUserAsync(assignee, cancellationToken);
+            if (assigneeName is null)
                 return FindingAssignmentResult.InvalidAssignee;
 
             AddAuditEvent(finding.Id, actorUserId, AssigneeChangedAction, finding.AssignedToUserId, assignee, now);
             finding.AssignedToUserId = assignee;
+            displayedAssigneeName = assigneeName;
             changed = true;
         }
 
@@ -98,6 +103,9 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
             var dueAt = requestedDueAt.UtcDateTime;
             if (dueAt != finding.DueAt)
             {
+                if (!FindingRules.IsValidDueDate(dueAt, finding.DiscoveryDate, now))
+                    return FindingAssignmentResult.InvalidDueDate;
+
                 AddAuditEvent(finding.Id, actorUserId, DueDateChangedAction, finding.DueAt, dueAt, now);
                 finding.DueAt = dueAt;
                 changed = true;
@@ -120,7 +128,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return FindingAssignmentResult.Updated(ToDetail(finding, now));
+        return FindingAssignmentResult.Updated(ToDetail(finding, now, displayedAssigneeName));
     }
 
     public async Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken)
@@ -149,15 +157,18 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
     /// <summary>
     /// Checks the assignee while holding a share lock on their user row until the transaction ends, so a
     /// concurrent deactivation or role change waits for this assignment instead of slipping in between.
+    /// Returns the assignee's display name, or null if they cannot be assigned.
     /// </summary>
-    private async Task<bool> IsAssignableLockedAsync(int userId, CancellationToken cancellationToken)
+    private async Task<string?> LockAssignableUserAsync(int userId, CancellationToken cancellationToken)
     {
         // Not composed further, so EF sends this SQL as written (a locking clause cannot sit in a subquery).
         var users = await database.Users
             .FromSql($"SELECT * FROM users WHERE id = {userId} FOR SHARE")
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-        return users is [{ IsActive: true } user] && ApplicationRoles.Assignable.Contains(user.Role);
+        return users is [{ IsActive: true } user] && ApplicationRoles.Assignable.Contains(user.Role)
+            ? user.DisplayName
+            : null;
     }
 
     private void AddAuditEvent(
@@ -172,9 +183,9 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
         });
 
     // FIND-11: once descriptions are encrypted at rest, this is the single place to decrypt them.
-    private static FindingDetail ToDetail(Finding finding, DateTime now) =>
+    private static FindingDetail ToDetail(Finding finding, DateTime now, string? assignedToName) =>
         new(finding.Id, finding.Title, finding.Description, finding.Asset.Name, finding.Severity,
-            finding.DiscoveryDate, finding.Status, finding.Source, finding.AssignedToUserId, finding.DueAt,
+            finding.DiscoveryDate, finding.Status, finding.Source, finding.AssignedToUserId, assignedToName, finding.DueAt,
             FindingRules.IsOverdue(finding.DueAt, finding.Status, now), finding.CreatedAt, finding.UpdatedAt,
             finding.Version);
 }

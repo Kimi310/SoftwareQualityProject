@@ -22,6 +22,23 @@ public sealed class FindingRulesTests
         Assert.False(FindingRules.IsOverdue(null, FindingStatuses.New, Now));
 
     [Theory]
+    [InlineData("2026-12-09T12:00:01Z", true)]
+    [InlineData("2026-12-09T12:00:00Z", false)]
+    [InlineData("2026-12-01T00:00:00Z", false)]
+    public void DueDateMustBeInTheFuture(string dueAt, bool expected) =>
+        Assert.Equal(expected, FindingRules.IsValidDueDate(
+            DateTime.Parse(dueAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+            new DateOnly(2026, 11, 1), Now));
+
+    [Theory]
+    [InlineData("2027-01-31T23:59:59Z", false)]
+    [InlineData("2027-02-01T00:00:00Z", true)]
+    public void DueDateMustNotPrecedeDiscovery(string dueAt, bool expected) =>
+        Assert.Equal(expected, FindingRules.IsValidDueDate(
+            DateTime.Parse(dueAt, null, System.Globalization.DateTimeStyles.AdjustToUniversal),
+            new DateOnly(2027, 2, 1), Now));
+
+    [Theory]
     [InlineData("accepted_risk")]
     [InlineData("Remediated")]
     [InlineData("done")]

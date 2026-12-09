@@ -107,6 +107,13 @@ public sealed class FindingsController(
             return ValidationProblem(ModelState);
         }
 
+        if (result.Outcome == FindingAssignmentOutcome.InvalidDueDate)
+        {
+            ModelState.AddModelError(nameof(UpdateFindingAssignmentRequest.DueAt),
+                "The due date must be in the future and not before the finding's discovery date.");
+            return ValidationProblem(ModelState);
+        }
+
         return result.Outcome switch
         {
             FindingAssignmentOutcome.Updated => Ok(result.Finding),
