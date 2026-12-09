@@ -121,3 +121,12 @@ The database schema is **ahead** of the API implementation:
 8. **User role management** — PUT `/api/users/{id}/role` with `ManageUserRoles` policy
 9. **Export reports** — GET `/api/reports/export` with integrity protection
 10. **SLA compliance** — Background job or computed field for overdue findings
+
+---
+
+## Known Gaps
+
+| Area | Gap | Where to fix |
+|------|-----|--------------|
+| FIND-04 assignment | `PATCH /findings/{id}/assignment` treats a null field as "unchanged", so a finding cannot be unassigned and a due date cannot be cleared yet. | `UpdateFindingAssignmentRequest`, `FindingRepository.UpdateAssignmentAsync` |
+| FIND-11 encryption | Finding descriptions are stored and returned in plain text (`GET /findings/{id}`). | Encrypt on write in `FindingRepository.CreateAsync`; decrypt in `FindingRepository.ToDetail`, the single read path for descriptions. |
