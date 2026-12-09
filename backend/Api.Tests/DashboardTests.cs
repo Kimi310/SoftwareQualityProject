@@ -180,11 +180,15 @@ public sealed class DashboardTests
             return Task.FromResult(summary);
         }
 
-        public Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken)
+        public Task<IReadOnlyList<FindingSummary>> ListAsync(
+            int page, FindingFilter filter, CancellationToken cancellationToken)
         {
             LastPage = page;
             return Task.FromResult<IReadOnlyList<FindingSummary>>(_summaries);
         }
+
+        public Task<IReadOnlyList<FindingAssignee>> ListAssigneesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FindingAssignee>>([]);
 
         public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new FindingSummaryStats(

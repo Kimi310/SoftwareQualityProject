@@ -7,7 +7,10 @@ public interface IFindingRepository
     Task<FindingSummary> CreateAsync(
         NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken);
+    Task<IReadOnlyList<FindingSummary>> ListAsync(int page, FindingFilter filter, CancellationToken cancellationToken);
+
+    /// <summary>Users who currently own at least one finding, by display name (names the list already shows).</summary>
+    Task<IReadOnlyList<FindingAssignee>> ListAssigneesAsync(CancellationToken cancellationToken);
 
     Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken);
 

@@ -17,9 +17,33 @@
 .register-heading h2 { font-size: 14px; letter-spacing: 0; margin: 0; }
 .register-heading > span { color: var(--muted); font: 11px/1.5 var(--mono); white-space: nowrap; }
 .register-error { margin: 24px; }
-.register-tools { display: flex; align-items: center; gap: 18px; }
-.register-tools > span { color: var(--muted); font: 11px/1.5 var(--mono); white-space: nowrap; }
-.open-only { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.finding-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.4fr) minmax(140px, 1.2fr) repeat(3, minmax(120px, 1fr)) auto auto;
+  align-items: end;
+  gap: 12px;
+  padding: 16px 26px;
+  border-bottom: 1px solid var(--border);
+  background: #fafafa;
+}
+.finding-filters label { display: grid; gap: 4px; min-width: 0; }
+.finding-filters label > span { color: var(--muted); font-size: 11px; font-weight: 600; }
+.finding-filters input[type="search"], .finding-filters select {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid #b8b8b8;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: 13px/1.4 var(--sans);
+  text-transform: capitalize;
+}
+.finding-filters input[type="search"] { text-transform: none; }
+.finding-filters .filter-check { display: flex; align-items: center; gap: 7px; padding-bottom: 8px; white-space: nowrap; cursor: pointer; }
+.finding-filters .filter-check > span { color: var(--text-h); font-size: 12px; }
+.filter-actions { display: flex; gap: 8px; }
+.app-shell .finding-filters button { padding: 7px 13px; font-size: 12px; white-space: nowrap; }
+.app-shell .finding-filters .button-quiet { border-color: transparent; background: transparent; color: var(--accent); }
 
 .findings-table { overflow-x: auto; }
 .findings-table table { border-collapse: collapse; width: 100%; text-align: left; }
@@ -62,7 +86,12 @@ a.finding-title:hover { color: var(--accent); text-decoration: underline; }
 .findings-pagination span { color: var(--muted); font: 11px/1.5 var(--mono); }
 .app-shell .findings-pagination button { padding: 7px 13px; font-size: 12px; background: transparent; }
 
+@media (max-width: 1100px) {
+  .finding-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 @media (max-width: 640px) {
+  .finding-filters { grid-template-columns: 1fr; padding: 14px 18px; }
   .finding-create-heading { padding: 22px 20px 0; flex-wrap: wrap; }
   .finding-create .finding-form { padding: 20px; }
   .register-heading { padding: 18px; }

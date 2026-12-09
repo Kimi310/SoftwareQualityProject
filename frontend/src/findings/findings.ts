@@ -4,11 +4,28 @@ import type { components } from '../api/schema'
 export type FindingSummary = components['schemas']['FindingSummary']
 export type FindingDetail = components['schemas']['FindingDetail']
 export type AssignableUser = components['schemas']['AssignableUser']
+export type FindingAssignee = components['schemas']['FindingAssignee']
 export type CreateFinding = components['schemas']['CreateFindingRequest']
 export type FindingSummaryStats = components['schemas']['FindingSummaryStats']
 
-/** Mirrors FindingStatuses.Closed on the backend: closed findings are never open or overdue. */
-export const closedStatuses = ['remediated', 'accepted risk'] as const
+/** Mirrors FindingStatuses.All on the backend (and its database constraint). */
+export const findingStatuses = ['new', 'triaged', 'in progress', 'remediated', 'accepted risk'] as const
+export const findingSeverities = ['critical', 'high', 'medium', 'low'] as const
+export const unassigned = 'unassigned'
+/** Mirrors the API's limit on text filters. */
+export const maxFilterText = 200
+
+/** FIND-05 list filters, as kept in the page URL. Every filter set must match. */
+export type FindingFilters = {
+  status?: string
+  severity?: string
+  /** A user id, or "unassigned". */
+  assignee?: string
+  asset?: string
+  /** Text in the title. */
+  q?: string
+  open?: boolean
+}
 
 export function canCreateFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
@@ -23,12 +40,47 @@ export function canAssignFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
 }
 
-export function isOpen(finding: Pick<FindingSummary, 'status'>) {
-  return !(closedStatuses as readonly string[]).includes(finding.status ?? '')
+function oneOf(value: string | null, allowed: readonly string[]) {
+  return value !== null && allowed.includes(value) ? value : undefined
 }
 
-export function visibleFindings<T extends Pick<FindingSummary, 'status'>>(findings: T[], openOnly: boolean) {
-  return openOnly ? findings.filter(isOpen) : findings
+function text(value: string | null | undefined) {
+  const trimmed = value?.trim().slice(0, maxFilterText)
+  return trimmed ? trimmed : undefined
+}
+
+/** Reads filters from the URL, dropping values the API would reject so a hand-edited link still works. */
+export function filtersFromParams(params: URLSearchParams): FindingFilters {
+  const assignee = params.get('assignee')
+  return {
+    status: oneOf(params.get('status'), findingStatuses),
+    severity: oneOf(params.get('severity'), findingSeverities),
+    assignee: assignee === unassigned || /^[1-9]\d{0,9}$/.test(assignee ?? '') ? assignee! : undefined,
+    asset: text(params.get('asset')),
+    q: text(params.get('q')),
+    open: params.get('open') === 'true' || undefined,
+  }
+}
+
+export function pageFromParams(params: URLSearchParams) {
+  const page = Number(params.get('page'))
+  return Number.isInteger(page) && page >= 1 && page <= 1000000 ? page : 1
+}
+
+/** The URL for a page of filtered findings; empty filters and page 1 are left out. */
+export function filtersToParams(filters: FindingFilters, page = 1) {
+  const params = new URLSearchParams()
+  for (const key of ['status', 'severity', 'assignee', 'asset', 'q'] as const) {
+    const value = key === 'asset' || key === 'q' ? text(filters[key]) : filters[key]
+    if (value) params.set(key, value)
+  }
+  if (filters.open) params.set('open', 'true')
+  if (page > 1) params.set('page', String(page))
+  return params
+}
+
+export function hasFilters(filters: FindingFilters) {
+  return filtersToParams(filters).size > 0
 }
 
 export function findingReference(id?: number) {
@@ -79,9 +131,18 @@ export async function createFinding(finding: CreateFinding) {
   if (!data) throw new Error('The API returned no created finding.')
 }
 
-export async function loadFindings(page: number, signal?: AbortSignal) {
-  const { data } = await api.GET('/findings', { params: { query: { page } }, signal })
+export async function loadFindings(page: number, filters: FindingFilters = {}, signal?: AbortSignal) {
+  // Same clean-up as the URL: empty values are left out, so an unfiltered request is just { page }.
+  const set = filtersFromParams(filtersToParams(filters))
+  const query = Object.fromEntries(Object.entries({ page, ...set }).filter(([, value]) => value !== undefined))
+  const { data } = await api.GET('/findings', { params: { query }, signal })
   if (!data) throw new Error('The API returned no findings list.')
+  return data
+}
+
+export async function loadFindingAssignees(signal?: AbortSignal) {
+  const { data } = await api.GET('/findings/assignees', { signal })
+  if (!data) throw new Error('The API returned no finding owners.')
   return data
 }
 

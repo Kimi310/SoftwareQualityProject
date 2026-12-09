@@ -47,10 +47,22 @@ public sealed class FindingsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<FindingSummary>>> List(
-        CancellationToken cancellationToken, [FromQuery, Range(1, 1000000)] int page = 1)
+        [FromQuery] FindingListQuery query, CancellationToken cancellationToken)
+    {
+        // The role check (policy) and the active-account check both run before any filter is applied.
+        await currentUserService.GetCurrentUserAsync(User, cancellationToken);
+        return Ok(await findings.ListAsync(query.Page, query.ToFilter(), cancellationToken));
+    }
+
+    [HttpGet("assignees", Name = "ListFindingAssignees")]
+    [Authorize(Policy = ApplicationPolicies.ViewFindings)]
+    [ProducesResponseType<IReadOnlyList<FindingAssignee>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<FindingAssignee>>> ListAssignees(CancellationToken cancellationToken)
     {
         await currentUserService.GetCurrentUserAsync(User, cancellationToken);
-        return Ok(await findings.ListAsync(page, cancellationToken));
+        return Ok(await findings.ListAssigneesAsync(cancellationToken));
     }
 
     [HttpGet("summary", Name = "GetFindingSummary")]

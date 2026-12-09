@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
 import {
-  canAssignFinding, canCreateFinding, canViewFindings, createFinding, dueDateToIso, earliestDueDay, getFinding,
-  isoToDay, loadAssignableUsers, loadDashboardSummary, loadFindings, updateAssignment, visibleFindings,
+  canAssignFinding, canCreateFinding, canViewFindings, createFinding, dueDateToIso, earliestDueDay,
+  filtersFromParams, filtersToParams, getFinding, hasFilters, isoToDay, loadAssignableUsers, loadDashboardSummary,
+  loadFindingAssignees, loadFindings, pageFromParams, updateAssignment,
 } from './findings'
 import { validateReport } from '../reporting/submission'
 
@@ -115,12 +116,6 @@ describe('assignment permissions and helpers', () => {
     expect(canAssignFinding(role)).toBe(expected)
   })
 
-  it('hides closed findings when only open ones are wanted', () => {
-    const findings = ['new', 'triaged', 'in progress', 'remediated', 'accepted risk'].map(status => ({ status }))
-    expect(visibleFindings(findings, false)).toHaveLength(5)
-    expect(visibleFindings(findings, true).map(finding => finding.status)).toEqual(['new', 'triaged', 'in progress'])
-  })
-
   it('sends a due day as the end of that local day, in UTC', () => {
     expect(dueDateToIso('2027-02-01')).toBe(new Date(2027, 1, 1, 23, 59, 59).toISOString())
     expect(dueDateToIso('2027-02-01')).toMatch(/Z$/)
@@ -194,5 +189,71 @@ describe('assignment requests', () => {
     vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
     vi.mocked(api.PATCH).mockRejectedValue(new ApiError(status))
     await expect(updateAssignment(1, { assignedToUserId: 7, version: 41 })).rejects.toHaveProperty('status', status)
+  })
+})
+
+describe('finding filters in the URL', () => {
+  it('reads every filter from the URL', () => {
+    const params = new URLSearchParams(
+      'status=in+progress&severity=high&assignee=7&asset=+Portal+&q=sql&open=true&page=3')
+    expect(filtersFromParams(params)).toEqual({
+      status: 'in progress', severity: 'high', assignee: '7', asset: 'Portal', q: 'sql', open: true,
+    })
+    expect(pageFromParams(params)).toBe(3)
+  })
+
+  it('accepts "unassigned" as an owner', () => {
+    expect(filtersFromParams(new URLSearchParams('assignee=unassigned')).assignee).toBe('unassigned')
+  })
+
+  it.each([
+    'status=accepted_risk', 'status=Remediated', 'severity=urgent', 'assignee=abc', 'assignee=0',
+    'assignee=-1', 'asset=++', 'q=', 'open=yes',
+  ])('drops values the API would reject (%s)', query => {
+    expect(hasFilters(filtersFromParams(new URLSearchParams(query)))).toBe(false)
+  })
+
+  it.each(['page=0', 'page=-2', 'page=abc', 'page=1.5', 'page=1000001', ''])('falls back to page 1 (%s)', query => {
+    expect(pageFromParams(new URLSearchParams(query))).toBe(1)
+  })
+
+  it('caps text filters at the API limit', () => {
+    expect(filtersFromParams(new URLSearchParams(`q=${'a'.repeat(300)}`)).q).toHaveLength(200)
+  })
+
+  it('writes only the filters that are set, and the page only after page 1', () => {
+    expect(filtersToParams({}).toString()).toBe('')
+    expect(filtersToParams({ severity: 'low', asset: '  ', q: ' sql ', open: false }, 1).toString())
+      .toBe('severity=low&q=sql')
+    expect(filtersToParams({ status: 'accepted risk', assignee: 'unassigned', open: true }, 2).toString())
+      .toBe('status=accepted+risk&assignee=unassigned&open=true&page=2')
+  })
+
+  it('round-trips through the URL', () => {
+    const filters = { status: 'triaged', severity: 'critical', assignee: '12', asset: 'Portal', q: 'xss', open: true }
+    expect(filtersFromParams(filtersToParams(filters, 4))).toEqual(filters)
+  })
+})
+
+describe('filtered finding requests', () => {
+  it('sends the filters that are set with the page', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: [summary], response: new Response() })
+    await loadFindings(2, { status: 'new', assignee: 'unassigned', asset: ' portal ', q: '', open: true })
+    expect(api.GET).toHaveBeenCalledWith('/findings', {
+      params: { query: { page: 2, status: 'new', assignee: 'unassigned', asset: 'portal', open: true } },
+      signal: undefined,
+    })
+  })
+
+  it('loads the owners offered by the owner filter', async () => {
+    const owners = [{ id: 7, displayName: 'Dana' }]
+    vi.mocked(api.GET).mockResolvedValue({ data: owners, response: new Response() })
+    expect(await loadFindingAssignees()).toEqual(owners)
+    expect(api.GET).toHaveBeenCalledWith('/findings/assignees', { signal: undefined })
+  })
+
+  it('surfaces rejected filters', async () => {
+    vi.mocked(api.GET).mockRejectedValue(new ApiError(400))
+    await expect(loadFindings(1, { severity: 'low' })).rejects.toHaveProperty('status', 400)
   })
 })

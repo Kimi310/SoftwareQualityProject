@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/findings/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListFindingAssignees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/findings/summary": {
         parameters: {
             query?: never;
@@ -193,6 +209,11 @@ export interface components {
             id: number;
             displayName: string;
             role: string;
+        };
+        FindingAssignee: {
+            /** Format: int32 */
+            id?: number;
+            displayName?: string | null;
         };
         FindingDetail: {
             /** Format: int32 */
@@ -434,6 +455,12 @@ export interface operations {
         parameters: {
             query?: {
                 page?: number;
+                status?: string;
+                severity?: string;
+                assignee?: string;
+                asset?: string;
+                q?: string;
+                open?: boolean;
             };
             header?: never;
             path?: never;
@@ -548,6 +575,50 @@ export interface operations {
             };
             /** @description Content Too Large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListFindingAssignees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingAssignee"][];
+                    "application/json": components["schemas"]["FindingAssignee"][];
+                    "text/json": components["schemas"]["FindingAssignee"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

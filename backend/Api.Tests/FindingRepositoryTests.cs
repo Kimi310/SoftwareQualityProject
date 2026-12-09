@@ -72,7 +72,9 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
             Assert.Equal(DateTimeKind.Utc, detail.DueAt!.Value.Kind);
             Assert.False(detail.IsOverdue);
 
-            var summary = Assert.Single(await Repository(database).ListAsync(1, default), s => s.Id == findingId);
+            var summary = Assert.Single(await Repository(database).ListAsync(
+                1, new FindingFilter(AssigneeId: assignee), default));
+            Assert.Equal(findingId, summary.Id);
             Assert.Equal("Dana Developer", summary.AssignedToName);
             Assert.Equal(dueAt.UtcDateTime, summary.DueAt);
 

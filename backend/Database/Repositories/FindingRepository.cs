@@ -38,10 +38,11 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
             AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
     }
 
-    public async Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<FindingSummary>> ListAsync(
+        int page, FindingFilter filter, CancellationToken cancellationToken)
     {
         var now = UtcNow;
-        var rows = await database.Findings.AsNoTracking()
+        var rows = await ApplyFilter(database.Findings.AsNoTracking(), filter)
             .OrderByDescending(finding => finding.Id)
             .Skip((page - 1) * 50)
             .Take(50)
@@ -59,6 +60,48 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
                 FindingRules.IsOverdue(row.DueAt, row.Status, now)))
             .ToList();
     }
+
+    public async Task<IReadOnlyList<FindingAssignee>> ListAssigneesAsync(CancellationToken cancellationToken) =>
+        await database.Users.AsNoTracking()
+            .Where(user => user.FindingAssignedToUsers.Any())
+            .OrderBy(user => user.DisplayName)
+            .Select(user => new FindingAssignee(user.Id, user.DisplayName))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>Applies every filter that is set (AND). Text filters are case-insensitive substring matches.</summary>
+    private static IQueryable<Finding> ApplyFilter(IQueryable<Finding> findings, FindingFilter filter)
+    {
+        if (filter.Status is { } status)
+            findings = findings.Where(f => f.Status == status);
+        if (filter.OpenOnly)
+        {
+            var closed = FindingStatuses.Closed;
+            findings = findings.Where(f => !closed.Contains(f.Status));
+        }
+        if (filter.Severity is { } severity)
+            findings = findings.Where(f => f.Severity == severity);
+        if (filter.UnassignedOnly)
+            findings = findings.Where(f => f.AssignedToUserId == null);
+        else if (filter.AssigneeId is { } assigneeId)
+            findings = findings.Where(f => f.AssignedToUserId == assigneeId);
+        if (filter.Asset is { } asset)
+        {
+            var pattern = ContainsPattern(asset);
+            findings = findings.Where(f => EF.Functions.ILike(f.Asset.Name, pattern, LikeEscape));
+        }
+        if (filter.TitleSearch is { } title)
+        {
+            var pattern = ContainsPattern(title);
+            findings = findings.Where(f => EF.Functions.ILike(f.Title, pattern, LikeEscape));
+        }
+        return findings;
+    }
+
+    private const string LikeEscape = @"\";
+
+    /// <summary>A LIKE pattern matching the text literally anywhere: %, _ and \ in user input are escaped.</summary>
+    private static string ContainsPattern(string text) =>
+        "%" + text.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
 
     public async Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken)
     {
