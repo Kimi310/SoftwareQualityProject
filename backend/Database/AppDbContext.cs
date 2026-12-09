@@ -111,7 +111,13 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("finding_attachments_pkey");
 
-            entity.ToTable("finding_attachments");
+            entity.ToTable("finding_attachments", table =>
+            {
+                table.HasCheckConstraint("finding_attachments_size_check", "size_bytes > 0");
+                table.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
+            });
+
+            entity.HasIndex(e => new { e.FindingId, e.CreatedAt }, "ix_finding_attachments_finding_created");
 
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Content).HasColumnName("content");
@@ -121,6 +127,8 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("created_at");
             entity.Property(e => e.FileName).HasColumnName("file_name");
             entity.Property(e => e.FindingId).HasColumnName("finding_id");
+            entity.Property(e => e.SizeBytes).HasColumnName("size_bytes");
+            entity.Property(e => e.Sha256).HasMaxLength(64).IsFixedLength().HasColumnName("sha256");
             entity.Property(e => e.UploadedByUserId).HasColumnName("uploaded_by_user_id");
 
             entity.HasOne(d => d.Finding).WithMany(p => p.FindingAttachments)

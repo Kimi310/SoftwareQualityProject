@@ -31,6 +31,13 @@ else
     app.UseHttpsRedirection();
 }
 
+// No response may be MIME-sniffed into something executable (OWASP A05, ASVS 14.4.4).
+app.Use((context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    return next(context);
+});
+
 app.UseCors("ReactDev");
 app.UseAuthentication();
 app.UseAuthorization();

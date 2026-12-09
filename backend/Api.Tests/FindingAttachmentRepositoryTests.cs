@@ -1,0 +1,143 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Database.Entities;
+using Database.Repositories;
+using Microsoft.EntityFrameworkCore;
+using Service.Dto;
+
+namespace Api.Tests;
+
+/// <summary>Attachment storage against a real PostgreSQL database: association, audit, limits and isolation.</summary>
+[Collection(PostgresCollection.Name)]
+public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
+{
+    private static readonly DateTimeOffset Now = new(2027, 1, 10, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task UploadsAreStoredWithTheirFindingHashAndAuditRow()
+    {
+        var uploader = await AddUserAsync("Ada Analyst");
+        var findingId = await AddFindingAsync(uploader);
+        var attachment = New("scan.txt", AttachmentValidatorTests.Text);
+
+        AttachmentAddResult result;
+        await using (var database = postgres.CreateContext())
+            result = await Repository(database).AddAsync(findingId, attachment, uploader, 20, default);
+
+        Assert.Equal(AttachmentAddOutcome.Added, result.Outcome);
+        var summary = result.Attachment!;
+        Assert.Equal("scan.txt", summary.FileName);
+        Assert.Equal(AttachmentValidatorTests.Text.LongLength, summary.SizeBytes);
+        Assert.Equal(attachment.Sha256, summary.Sha256);
+        Assert.Equal("Ada Analyst", summary.UploadedByName);
+
+        await using (var database = postgres.CreateContext())
+        {
+            var listed = Assert.Single((await Repository(database).ListAsync(findingId, default))!);
+            Assert.Equal(summary, listed);
+
+            var file = await Repository(database).GetFileAsync(findingId, summary.Id, default);
+            Assert.Equal(AttachmentValidatorTests.Text, file!.Content);
+            Assert.Equal("text/plain; charset=utf-8", file.ContentType);
+
+            var audit = Assert.Single(await database.FindingAuditEvents.AsNoTracking()
+                .Where(e => e.FindingId == findingId).ToListAsync());
+            Assert.Equal(FindingRepository.AttachmentAddedAction, audit.Action);
+            Assert.Equal(uploader, audit.ActorUserId);
+            using var details = JsonDocument.Parse(audit.Details!);
+            Assert.Equal(attachment.Sha256, details.RootElement.GetProperty("newValue").GetProperty("Sha256").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task AnAttachmentCannotBeReadThroughAnotherFinding()
+    {
+        var uploader = await AddUserAsync("Ada Analyst");
+        var (first, second) = (await AddFindingAsync(uploader), await AddFindingAsync(uploader));
+
+        await using var database = postgres.CreateContext();
+        var added = await Repository(database).AddAsync(first, New("a.png", AttachmentValidatorTests.Png), uploader, 20, default);
+
+        Assert.NotNull(await Repository(database).GetFileAsync(first, added.Attachment!.Id, default));
+        Assert.Null(await Repository(database).GetFileAsync(second, added.Attachment.Id, default));
+        Assert.Empty((await Repository(database).ListAsync(second, default))!);
+    }
+
+    [Fact]
+    public async Task MissingFindingsAreReported()
+    {
+        var uploader = await AddUserAsync("Ada Analyst");
+        await using var database = postgres.CreateContext();
+
+        Assert.Null(await Repository(database).ListAsync(int.MaxValue, default));
+        var result = await Repository(database).AddAsync(int.MaxValue, New("a.txt", AttachmentValidatorTests.Text),
+            uploader, 20, default);
+        Assert.Equal(AttachmentAddOutcome.NotFound, result.Outcome);
+    }
+
+    [Fact]
+    public async Task ConcurrentUploadsCannotPassThePerFindingLimit()
+    {
+        var uploader = await AddUserAsync("Ada Analyst");
+        var findingId = await AddFindingAsync(uploader);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(async index =>
+        {
+            await using var database = postgres.CreateContext();
+            return await Repository(database).AddAsync(findingId,
+                New($"scan{index}.txt", AttachmentValidatorTests.Text), uploader, 4, default);
+        }));
+
+        Assert.Equal(4, results.Count(r => r.Outcome == AttachmentAddOutcome.Added));
+        Assert.Equal(2, results.Count(r => r.Outcome == AttachmentAddOutcome.LimitReached));
+        await using var check = postgres.CreateContext();
+        Assert.Equal(4, await check.FindingAttachments.CountAsync(a => a.FindingId == findingId));
+    }
+
+    [Fact]
+    public async Task TheDatabaseRejectsRowsWithoutValidMetadata()
+    {
+        var uploader = await AddUserAsync("Ada Analyst");
+        var findingId = await AddFindingAsync(uploader);
+        await using var database = postgres.CreateContext();
+        database.FindingAttachments.Add(new FindingAttachment
+        {
+            FindingId = findingId, FileName = "x.txt", ContentType = "text/plain", Content = [1],
+            SizeBytes = 0, Sha256 = "not-a-hash", CreatedAt = Now.UtcDateTime
+        });
+        await Assert.ThrowsAsync<DbUpdateException>(() => database.SaveChangesAsync());
+    }
+
+    private static NewFindingAttachment New(string name, byte[] content) =>
+        new(name, name.EndsWith(".png") ? "image/png" : "text/plain; charset=utf-8", content,
+            Convert.ToHexStringLower(SHA256.HashData(content)));
+
+    private static FindingAttachmentRepository Repository(Database.AppDbContext database) =>
+        new(database, new FixedClock(Now));
+
+    private async Task<int> AddUserAsync(string name)
+    {
+        await using var database = postgres.CreateContext();
+        var user = new User
+        {
+            OidcIssuer = "https://identity.example.test", OidcSubject = Guid.NewGuid().ToString(),
+            DisplayName = name, Role = "analyst", IsActive = true
+        };
+        database.Users.Add(user);
+        await database.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private async Task<int> AddFindingAsync(int reporter)
+    {
+        await using var database = postgres.CreateContext();
+        var created = await new FindingRepository(database, new FixedClock(Now)).CreateAsync(
+            new NewFinding("Evidence test", "Description", "Website", "high"), reporter, null, default);
+        return created.Id;
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

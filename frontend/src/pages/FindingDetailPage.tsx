@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/context'
+import { FindingAttachments } from '../components/FindingAttachments'
 import { Icon } from '../components/Icon'
+import { canUploadAttachment } from '../findings/attachments'
 import {
   canAssignFinding, canViewFindings, earliestDueDay, findingReference, getFinding, isoToDay, loadAssignableUsers,
   updateAssignment, type AssignableUser, type FindingDetail,
@@ -18,6 +20,7 @@ export function FindingDetailPage() {
   const role = session.user?.role
   const canView = session.status === 'authenticated' && canViewFindings(role)
   const canAssign = canView && canAssignFinding(role)
+  const canUpload = canView && canUploadAttachment(role)
   const [finding, setFinding] = useState<FindingDetail | null>(null)
   const [users, setUsers] = useState<AssignableUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -63,12 +66,15 @@ export function FindingDetailPage() {
         : error || !finding ? <div className="notice notice-error" role="alert">
           <p>{error || 'Could not load this finding.'}</p><button type="button" onClick={reload}>Retry</button>
         </div>
-          : <FindingDetailView finding={finding} users={users} canAssign={canAssign} saved={saved}
-            onSaved={updated => {
-              setFinding(updated)
-              setSaved(true)
-            }}
-            onReload={reload} />}
+          : <>
+            <FindingDetailView finding={finding} users={users} canAssign={canAssign} saved={saved}
+              onSaved={updated => {
+                setFinding(updated)
+                setSaved(true)
+              }}
+              onReload={reload} />
+            <FindingAttachments findingId={findingId} canUpload={canUpload} />
+          </>}
   </section>
 }
 
