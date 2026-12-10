@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { AssignableUser, FindingDetail } from '../findings/findings'
-import { saveErrors } from '../findings/assignmentErrors'
+import { changeErrors, saveErrors } from '../findings/assignmentErrors'
 import { FindingDetailView } from './FindingDetailPage'
 
 const finding: FindingDetail = {
@@ -65,7 +65,56 @@ describe('FindingDetailView', () => {
   })
 
   it('confirms a saved assignment', () => {
-    expect(render({ canAssign: true, saved: true })).toContain('Assignment saved.')
+    expect(render({ canAssign: true, notice: 'Assignment saved.' })).toContain('Assignment saved.')
+  })
+})
+
+describe('status and edit controls', () => {
+  it('are hidden from people who may not change the finding', () => {
+    const markup = render()
+    expect(markup).not.toContain('Save status')
+    expect(markup).not.toContain('Edit details')
+  })
+
+  it('let people who may change it pick a status and edit the details', () => {
+    const markup = render({ canChange: true })
+    expect(markup).toContain('Save status')
+    expect(markup).toContain('Edit details')
+    expect(markup).toMatch(/<option value="triaged">triaged<\/option>/)
+  })
+
+  it('offer accepted risk only to PMs', () => {
+    expect(render({ canChange: true })).not.toContain('value="accepted risk"')
+    expect(render({ canChange: true, canAcceptRisk: true })).toMatch(/<option value="accepted risk">/)
+  })
+
+  it('show a finding that is already an accepted risk as such, even to non-PMs', () => {
+    const markup = render({ canChange: true, finding: { ...finding, status: 'accepted risk' } })
+    expect(markup).toMatch(/<option value="accepted risk" disabled="" selected=""/)
+  })
+})
+
+describe('status and edit save errors', () => {
+  it('asks the user to reload on a conflict', () => {
+    expect(changeErrors(new ApiError(409), 'status')).toMatchObject({ conflict: true, form: expect.stringContaining('Reload') })
+  })
+
+  it('puts validation messages next to the right field, whatever the casing', () => {
+    expect(changeErrors(new ApiError(400, undefined, {
+      Reason: ['Give a reason for closing this finding.'], '$.affectedAsset': ['Too long.'],
+    }), 'status')).toEqual({
+      fields: { reason: 'Give a reason for closing this finding.', affectedasset: 'Too long.' },
+    })
+    expect(changeErrors(new ApiError(400, undefined, { '': ['Change at least one field.'] }), 'details'))
+      .toEqual({ fields: {}, form: 'Change at least one field.' })
+  })
+
+  it.each([401, 403, 404, 413, 500])('explains other failures (%s)', status => {
+    expect(changeErrors(new ApiError(status), 'details').form).toBeTruthy()
+  })
+
+  it('handles network failures', () => {
+    expect(changeErrors(new TypeError('Failed to fetch'), 'status').form).toContain('Could not save the status')
   })
 })
 

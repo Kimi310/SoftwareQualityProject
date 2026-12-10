@@ -291,7 +291,7 @@ namespace Database.Migrations
 
                     b.ToTable("finding_audit_events", null, t =>
                         {
-                            t.HasCheckConstraint("finding_audit_events_action_check", "action IN ('finding_created', 'finding_reported', 'assignee_changed', 'due_date_changed', 'attachment_added', 'status_changed', 'details_edited')");
+                            t.HasCheckConstraint("finding_audit_events_action_check", "action IN ('finding_created', 'finding_reported', 'assignee_changed', 'due_date_changed', 'attachment_added', 'status_changed', 'details_edited', 'changed_outside_app')");
 
                             t.HasCheckConstraint("finding_audit_events_actor_check", "(actor_type = 'user') = (actor_user_id IS NOT NULL)");
 

@@ -33,7 +33,7 @@ public sealed class FindingAttachmentRepository(
         var uploadedByUserId = uploader.UserId
             ?? throw new ArgumentException("Only signed-in users can attach evidence.", nameof(uploader));
 
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await AuditTrail.BeginAuditedTransactionAsync(database, cancellationToken);
 
         // Lock the finding row until commit: concurrent uploads to the same finding queue here, so the count
         // below is exact. A row lock does not change xmin, so the finding's version is untouched.

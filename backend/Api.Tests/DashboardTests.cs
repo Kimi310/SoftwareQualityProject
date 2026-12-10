@@ -165,6 +165,14 @@ public sealed class DashboardTests
 
     private sealed class RecordingRepository : IFindingRepository
     {
+        public Task<FindingChangeResult> UpdateStatusAsync(
+            int id, FindingStatusUpdate update, AuditActor actor, CancellationToken cancellationToken) =>
+            Task.FromResult(FindingChangeResult.NotFound);
+
+        public Task<FindingChangeResult> UpdateDetailsAsync(
+            int id, FindingDetailsUpdate update, AuditActor actor, CancellationToken cancellationToken) =>
+            Task.FromResult(FindingChangeResult.NotFound);
+
         public List<(NewFinding Details, int? UserId, string? Email)> Created { get; } = [];
         private readonly List<FindingSummary> _summaries = [];
         public int? LastPage { get; private set; }

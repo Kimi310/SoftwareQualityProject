@@ -1,6 +1,7 @@
 using Database.Audit;
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Service.Audit;
 using Service.Authorization;
@@ -35,7 +36,7 @@ public sealed class FindingRepository(
 
         // The finding and its audit event commit together. The snapshot has no description and no reporter
         // email: the trail records that a finding was created, not its sensitive content.
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await AuditTrail.BeginAuditedTransactionAsync(database, cancellationToken);
         database.Findings.Add(finding);
         await database.SaveChangesAsync(cancellationToken);
         var auditEvent = AuditTrail.Record(database, finding.Id, actor,
@@ -127,7 +128,7 @@ public sealed class FindingRepository(
         int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken)
     {
         // One transaction covers the assignee check, the finding update and its audit rows.
-        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await AuditTrail.BeginAuditedTransactionAsync(database, cancellationToken);
 
         var finding = await database.Findings.Include(f => f.Asset).Include(f => f.AssignedToUser)
             .SingleOrDefaultAsync(f => f.Id == id, cancellationToken);
@@ -190,6 +191,132 @@ public sealed class FindingRepository(
         await transaction.CommitAsync(cancellationToken);
         AuditTrail.LogRecorded(logger, auditEvents);
         return FindingAssignmentResult.Updated(ToDetail(finding, now, displayedAssigneeName));
+    }
+
+    public async Task<FindingChangeResult> UpdateStatusAsync(
+        int id, FindingStatusUpdate update, AuditActor actor, CancellationToken cancellationToken)
+    {
+        if (!FindingStatuses.IsValid(update.Status))
+            return FindingChangeResult.Invalid(nameof(update.Status), "Choose a valid status.");
+
+        await using var transaction = await AuditTrail.BeginAuditedTransactionAsync(database, cancellationToken);
+        var (finding, problem) = await LoadForChangeAsync(id, update.ExpectedVersion, actor, cancellationToken);
+        if (finding is null)
+            return problem!;
+
+        if (!FindingPermissions.CanSetStatus(actor.Role, update.Status))
+            return FindingChangeResult.Forbidden($"role {actor.Role} may not set status {update.Status}");
+
+        // Checked here too, not only in the request DTO, so no caller can close a finding without a reason.
+        var reason = string.IsNullOrWhiteSpace(update.Reason) ? null : update.Reason.Trim();
+        if (StatusChangeRules.ReasonProblem(update.Status, reason) is { } reasonProblem)
+            return FindingChangeResult.Invalid(nameof(update.Reason), reasonProblem);
+
+        var now = UtcNow;
+        var auditEvents = new List<FindingAuditEvent>();
+        if (finding.Status != update.Status)
+        {
+            auditEvents.Add(AuditTrail.Record(database, finding.Id, actor, AuditActions.StatusChanged,
+                new AuditDetails(Changes: [new AuditChange(AuditFields.Status, finding.Status, update.Status)],
+                    Reason: reason), now));
+            finding.Status = update.Status;
+        }
+
+        return await SaveChangeAsync(finding, auditEvents, transaction, now, cancellationToken);
+    }
+
+    public async Task<FindingChangeResult> UpdateDetailsAsync(
+        int id, FindingDetailsUpdate update, AuditActor actor, CancellationToken cancellationToken)
+    {
+        if (update.Severity is { } severity && !FindingSeverities.IsValid(severity))
+            return FindingChangeResult.Invalid(nameof(update.Severity), "Choose critical, high, medium, or low.");
+
+        await using var transaction = await AuditTrail.BeginAuditedTransactionAsync(database, cancellationToken);
+        var (finding, problem) = await LoadForChangeAsync(id, update.ExpectedVersion, actor, cancellationToken);
+        if (finding is null)
+            return problem!;
+
+        var changes = new List<AuditChange>();
+        if (update.Title is { } title && title != finding.Title)
+        {
+            changes.Add(new AuditChange(AuditFields.Title, finding.Title, title));
+            finding.Title = title;
+        }
+
+        if (update.Severity is { } newSeverity && newSeverity != finding.Severity)
+        {
+            changes.Add(new AuditChange(AuditFields.Severity, finding.Severity, newSeverity));
+            finding.Severity = newSeverity;
+        }
+
+        if (update.AffectedAsset is { } assetName && assetName != finding.Asset.Name)
+        {
+            changes.Add(new AuditChange(AuditFields.Asset, finding.Asset.Name, assetName));
+            // Assets are shared between findings, so point this finding at the asset with that name (or a new one)
+            // instead of renaming the shared asset, which would silently change other findings too.
+            finding.Asset = await database.Assets.Where(a => a.Name == assetName).OrderBy(a => a.Id)
+                .FirstOrDefaultAsync(cancellationToken) ?? new Asset { Name = assetName };
+        }
+
+        if (update.Description is { } description && description != finding.Description)
+        {
+            // Only hashes: the trail proves the text changed without keeping a copy of exploit details (FIND-11).
+            changes.Add(new AuditChange(AuditFields.Description,
+                AuditJson.Digest(finding.Description), AuditJson.Digest(description)));
+            finding.Description = description;
+        }
+
+        var now = UtcNow;
+        List<FindingAuditEvent> auditEvents = changes.Count == 0
+            ? []
+            : [AuditTrail.Record(database, finding.Id, actor, AuditActions.DetailsEdited,
+                new AuditDetails(Changes: changes), now)];
+        return await SaveChangeAsync(finding, auditEvents, transaction, now, cancellationToken);
+    }
+
+    /// <summary>
+    /// Loads the finding to change and runs the checks every change shares, in this order: it exists, the actor may
+    /// change this finding (checked against the row, inside the transaction), and the client's version is current.
+    /// Returns the finding, or null and the problem.
+    /// </summary>
+    private async Task<(Finding? Finding, FindingChangeResult? Problem)> LoadForChangeAsync(
+        int id, uint expectedVersion, AuditActor actor, CancellationToken cancellationToken)
+    {
+        var finding = await database.Findings.Include(f => f.Asset).Include(f => f.AssignedToUser)
+            .SingleOrDefaultAsync(f => f.Id == id, cancellationToken);
+        if (finding is null)
+            return (null, FindingChangeResult.NotFound);
+        if (!FindingPermissions.CanChange(actor.Role, actor.UserId, finding.AssignedToUserId))
+            return (null, FindingChangeResult.Forbidden($"role {actor.Role} may not change finding {id}"));
+        if (finding.Version != expectedVersion)
+            return (null, FindingChangeResult.Conflict);
+        return (finding, null);
+    }
+
+    /// <summary>
+    /// Saves a change and its audit events, then commits. With no events nothing changed, and nothing is written.
+    /// The UPDATE is conditioned on xmin, so a write that raced past the version check affects no rows and throws;
+    /// disposing the transaction then rolls back the audit rows too.
+    /// </summary>
+    private async Task<FindingChangeResult> SaveChangeAsync(Finding finding, List<FindingAuditEvent> auditEvents,
+        IDbContextTransaction transaction, DateTime now, CancellationToken cancellationToken)
+    {
+        if (auditEvents.Count > 0)
+        {
+            finding.UpdatedAt = now;
+            try
+            {
+                await database.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return FindingChangeResult.Conflict;
+            }
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        AuditTrail.LogRecorded(logger, auditEvents);
+        return FindingChangeResult.Updated(ToDetail(finding, now, finding.AssignedToUser?.DisplayName));
     }
 
     public async Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken)

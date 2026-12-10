@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using Database.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Service.Audit;
 
@@ -12,6 +14,20 @@ namespace Database.Audit;
 public static class AuditTrail
 {
     public static readonly EventId RecordedEvent = new(5100, "AuditEventRecorded");
+
+    /// <summary>
+    /// Starts the transaction for a change that this code audits itself. It tells the database's safety-net trigger
+    /// (findings_audit_direct_change) that the change is audited here, so it doesn't also record a
+    /// changed_outside_app event. Every write path to findings must start its transaction with this.
+    /// </summary>
+    public static async Task<IDbContextTransaction> BeginAuditedTransactionAsync(
+        AppDbContext database, CancellationToken cancellationToken)
+    {
+        var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+        await database.Database.ExecuteSqlRawAsync(
+            "SELECT set_config('vms.app_audited', 'on', true)", cancellationToken);
+        return transaction;
+    }
 
     public static FindingAuditEvent Record(
         AppDbContext database, int findingId, AuditActor actor, string action, AuditDetails? details, DateTime now)

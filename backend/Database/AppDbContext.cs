@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
 using DotNetEnv;
 using Npgsql;
+using Service.Audit;
 using Service.Rules;
 
 
@@ -150,8 +151,7 @@ public partial class AppDbContext : DbContext
             entity.ToTable("finding_audit_events", table =>
             {
                 table.HasCheckConstraint("finding_audit_events_action_check",
-                    "action IN ('finding_created', 'finding_reported', 'assignee_changed', 'due_date_changed', "
-                    + "'attachment_added', 'status_changed', 'details_edited')");
+                    $"action IN ({string.Join(", ", AuditActions.All.Select(action => $"'{action}'"))})");
                 table.HasCheckConstraint("finding_audit_events_actor_type_check",
                     "actor_type IN ('user', 'public_reporter', 'system')");
                 table.HasCheckConstraint("finding_audit_events_actor_check",

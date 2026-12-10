@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
 import {
-  canAssignFinding, canCreateFinding, canViewFindings, createFinding, dueDateToIso, earliestDueDay,
+  canAcceptRisk, canAssignFinding, canChangeFinding, canCreateFinding, canViewFindings, createFinding, dueDateToIso, earliestDueDay,
   filtersFromParams, filtersToParams, getFinding, hasFilters, isoToDay, loadAssignableUsers, loadDashboardSummary,
-  loadFindingAssignees, loadFindings, pageFromParams, updateAssignment,
+  loadFindingAssignees, loadFindings, pageFromParams, statusNeedsReason, updateAssignment, updateDetails, updateStatus,
 } from './findings'
 import { validateReport } from '../reporting/submission'
 
@@ -255,5 +255,51 @@ describe('filtered finding requests', () => {
   it('surfaces rejected filters', async () => {
     vi.mocked(api.GET).mockRejectedValue(new ApiError(400))
     await expect(loadFindings(1, { severity: 'low' })).rejects.toHaveProperty('status', 400)
+  })
+})
+
+describe('changing findings (FIND-06)', () => {
+  it.each([
+    ['analyst', 1, null, true], ['pm', 1, 2, true], ['developer', 1, 1, true], ['developer', 1, 2, false],
+    ['developer', 1, null, false], ['developer', undefined, undefined, false], ['auditor', 1, 1, false],
+    ['pending', 1, 1, false], [undefined, 1, 1, false],
+  ] as const)('lets %s (user %s) change a finding owned by %s: %s', (role, userId, owner, allowed) => {
+    expect(canChangeFinding(role, userId, owner)).toBe(allowed)
+  })
+
+  it('lets only PMs accept a risk, and asks for a reason only when closing', () => {
+    expect(['analyst', 'developer', 'pm', 'auditor'].filter(canAcceptRisk)).toEqual(['pm'])
+    expect(['new', 'triaged', 'in progress', 'remediated', 'accepted risk'].filter(statusNeedsReason))
+      .toEqual(['remediated', 'accepted risk'])
+  })
+
+  const detail = { id: 1, status: 'remediated', version: 42 }
+
+  it('sends a status change with a trimmed reason and the CSRF token', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockResolvedValue({ data: detail, response: new Response() })
+    expect(await updateStatus(1, { status: 'remediated', reason: '  Patched.  ', version: 41 })).toEqual(detail)
+    expect(api.PATCH).toHaveBeenCalledWith('/findings/{id}/status', {
+      params: { path: { id: 1 } }, body: { status: 'remediated', reason: 'Patched.', version: 41 },
+      headers: { 'X-CSRF-TOKEN': 'csrf' }, signal: expect.any(AbortSignal),
+    })
+  })
+
+  it('leaves out an empty reason', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockResolvedValue({ data: detail, response: new Response() })
+    await updateStatus(1, { status: 'triaged', reason: '   ', version: 41 })
+    expect(vi.mocked(api.PATCH).mock.calls[0][1]).toMatchObject({ body: { status: 'triaged', version: 41 } })
+    expect(vi.mocked(api.PATCH).mock.calls[0][1]?.body).not.toHaveProperty('reason')
+  })
+
+  it('sends only the changed details', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockResolvedValue({ data: detail, response: new Response() })
+    await updateDetails(1, { severity: 'low', version: 41 })
+    expect(api.PATCH).toHaveBeenCalledWith('/findings/{id}', {
+      params: { path: { id: 1 } }, body: { severity: 'low', version: 41 },
+      headers: { 'X-CSRF-TOKEN': 'csrf' }, signal: expect.any(AbortSignal),
+    })
   })
 })

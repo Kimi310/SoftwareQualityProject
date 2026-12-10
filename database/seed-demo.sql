@@ -142,6 +142,31 @@ JOIN users pm ON pm.oidc_issuer = 'demo-seed' AND pm.oidc_subject = 'demo-pm'
 WHERE f.assigned_to_user_id IS NOT NULL
 ORDER BY f.created_at;
 
+-- Demo findings past 'new' got there through a status change: by their assignee if they own it, otherwise by the
+-- demo PM (the only role that may accept a risk). Closing needs a reason (StatusChangeRules).
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user',
+       CASE WHEN pm_acts THEN pm.id ELSE owner.id END,
+       CASE WHEN pm_acts THEN pm.display_name ELSE owner.display_name END,
+       CASE WHEN pm_acts THEN pm.role ELSE owner.role END,
+       'status_changed',
+       jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
+           'field', 'status', 'from', 'new', 'to', f.status)))
+       || CASE WHEN f.status IN ('remediated', 'accepted risk')
+               THEN jsonb_build_object('reason', 'Demo: ' || CASE f.status
+                   WHEN 'remediated' THEN 'fix deployed and verified.'
+                   ELSE 'compensating control in place until the system is retired.' END)
+               ELSE '{}'::jsonb END,
+       f.created_at + interval '1 day'
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN users pm ON pm.oidc_issuer = 'demo-seed' AND pm.oidc_subject = 'demo-pm'
+LEFT JOIN users owner ON owner.id = f.assigned_to_user_id
+CROSS JOIN LATERAL (SELECT f.status = 'accepted risk' OR owner.id IS NULL AS pm_acts) who
+WHERE f.status <> 'new'
+ORDER BY f.created_at;
+
 -- Removing the old demo events above left gaps in the hash chain; re-chain everything (owner-only function).
 SELECT finding_audit_events_rebuild_chain() AS audit_events_chained;
 
