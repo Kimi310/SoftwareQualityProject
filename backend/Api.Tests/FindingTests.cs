@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -475,12 +476,12 @@ public sealed class FindingTests
         public int? LastPage { get; private set; }
 
         public Task<FindingSummary> CreateAsync(
-            NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+            NewFinding finding, AuditActor actor, string? reporterEmail, CancellationToken cancellationToken)
         {
-            Created.Add((finding, reportedByUserId, reporterEmail));
+            Created.Add((finding, actor.UserId, reporterEmail));
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
-                reportedByUserId.HasValue ? "internal" : "external",
+                actor.UserId.HasValue ? "internal" : "external",
                 AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
@@ -512,9 +513,9 @@ public sealed class FindingTests
             Task.FromResult(Detail?.Id == id ? Detail : null);
 
         public Task<FindingAssignmentResult> UpdateAssignmentAsync(
-            int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken)
+            int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken)
         {
-            AssignmentUpdates.Add((id, update, actorUserId));
+            AssignmentUpdates.Add((id, update, actor.UserId!.Value));
             if (Detail is null || Detail.Id != id) return Task.FromResult(FindingAssignmentResult.NotFound);
             return Task.FromResult(AssignmentOutcome switch
             {

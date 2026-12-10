@@ -1,6 +1,8 @@
-using System.Text.Json;
+using Database.Audit;
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Service.Audit;
 using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
@@ -8,31 +10,41 @@ using Service.Rules;
 
 namespace Database.Repositories;
 
-public sealed class FindingRepository(AppDbContext database, TimeProvider timeProvider) : IFindingRepository
+public sealed class FindingRepository(
+    AppDbContext database, TimeProvider timeProvider, ILogger<FindingRepository>? logger = null) : IFindingRepository
 {
-    public const string AssigneeChangedAction = "assignee_changed";
-    public const string DueDateChangedAction = "due_date_changed";
-    public const string AttachmentAddedAction = "attachment_added";
-
     private DateTime UtcNow => timeProvider.GetUtcNow().UtcDateTime;
 
     public async Task<FindingSummary> CreateAsync(
-        NewFinding details, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+        NewFinding details, AuditActor actor, string? reporterEmail, CancellationToken cancellationToken)
     {
+        var internalReport = actor.Type == AuditActorTypes.User;
+        var now = UtcNow;
         var finding = new Finding
         {
             Title = details.Title,
             Description = details.Description,
             Asset = new Asset { Name = details.AffectedAsset },
             Severity = details.Severity,
-            ReportedByUserId = reportedByUserId,
+            ReportedByUserId = actor.UserId,
             ReporterEmail = reporterEmail,
-            DiscoveryDate = DateOnly.FromDateTime(UtcNow),
+            DiscoveryDate = DateOnly.FromDateTime(now),
             Status = FindingStatuses.New,
-            Source = reportedByUserId.HasValue ? "internal" : "external"
+            Source = internalReport ? "internal" : "external"
         };
+
+        // The finding and its audit event commit together. The snapshot has no description and no reporter
+        // email: the trail records that a finding was created, not its sensitive content.
+        await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
         database.Findings.Add(finding);
         await database.SaveChangesAsync(cancellationToken);
+        var auditEvent = AuditTrail.Record(database, finding.Id, actor,
+            internalReport ? AuditActions.FindingCreated : AuditActions.FindingReported,
+            new AuditDetails(Finding: new AuditFindingSnapshot(finding.Title, finding.Severity, details.AffectedAsset)),
+            now);
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        AuditTrail.LogRecorded(logger, [auditEvent]);
 
         return new FindingSummary(finding.Id, finding.Title, finding.Asset.Name, finding.Severity,
             finding.DiscoveryDate, finding.Status, finding.Source,
@@ -112,7 +124,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
     }
 
     public async Task<FindingAssignmentResult> UpdateAssignmentAsync(
-        int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken)
+        int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken)
     {
         // One transaction covers the assignee check, the finding update and its audit rows.
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
@@ -128,6 +140,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
 
         var now = UtcNow;
         var changed = false;
+        var auditEvents = new List<FindingAuditEvent>();
         var displayedAssigneeName = finding.AssignedToUser?.DisplayName;
 
         if (update.AssignedToUserId is { } assignee && assignee != finding.AssignedToUserId)
@@ -136,7 +149,9 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
             if (assigneeName is null)
                 return FindingAssignmentResult.InvalidAssignee;
 
-            AddAuditEvent(finding.Id, actorUserId, AssigneeChangedAction, finding.AssignedToUserId, assignee, now);
+            auditEvents.Add(AuditTrail.Record(database, finding.Id, actor, AuditActions.AssigneeChanged,
+                AuditDetails.Change(AuditFields.AssignedToUserId,
+                    AuditJson.Value(finding.AssignedToUserId), AuditJson.Value(assignee)), now));
             finding.AssignedToUserId = assignee;
             displayedAssigneeName = assigneeName;
             changed = true;
@@ -150,7 +165,8 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
                 if (!FindingRules.IsValidDueDate(dueAt, finding.DiscoveryDate, now))
                     return FindingAssignmentResult.InvalidDueDate;
 
-                AddAuditEvent(finding.Id, actorUserId, DueDateChangedAction, finding.DueAt, dueAt, now);
+                auditEvents.Add(AuditTrail.Record(database, finding.Id, actor, AuditActions.DueDateChanged,
+                    AuditDetails.Change(AuditFields.DueAt, AuditJson.Value(finding.DueAt), AuditJson.Value(dueAt)), now));
                 finding.DueAt = dueAt;
                 changed = true;
             }
@@ -172,6 +188,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
         }
 
         await transaction.CommitAsync(cancellationToken);
+        AuditTrail.LogRecorded(logger, auditEvents);
         return FindingAssignmentResult.Updated(ToDetail(finding, now, displayedAssigneeName));
     }
 
@@ -214,22 +231,6 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
             ? user.DisplayName
             : null;
     }
-
-    private void AddAuditEvent(
-        int findingId, int actorUserId, string action, object? oldValue, object? newValue, DateTime occurredAt) =>
-        database.FindingAuditEvents.Add(NewAuditEvent(findingId, actorUserId, action, oldValue, newValue, occurredAt));
-
-    /// <summary>The one shape every finding audit row has: who did what, with old and new values as JSON.</summary>
-    internal static FindingAuditEvent NewAuditEvent(
-        int findingId, int actorUserId, string action, object? oldValue, object? newValue, DateTime occurredAt) =>
-        new()
-        {
-            FindingId = findingId,
-            ActorUserId = actorUserId,
-            Action = action,
-            Details = JsonSerializer.Serialize(new { oldValue, newValue }),
-            OccurredAt = occurredAt
-        };
 
     // FIND-11: once descriptions are encrypted at rest, this is the single place to decrypt them.
     private static FindingDetail ToDetail(Finding finding, DateTime now, string? assignedToName) =>

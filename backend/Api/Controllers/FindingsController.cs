@@ -3,6 +3,7 @@ using Api.Dto;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Service.Audit;
 using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
@@ -35,7 +36,7 @@ public sealed class FindingsController(
         var finding = await findings.CreateAsync(
             new NewFinding(request.Title.Trim(), request.Description.Trim(),
                 request.AffectedAsset.Trim(), request.Severity),
-            user.Id, reporterEmail: null, cancellationToken);
+            AuditActor.FromUser(user), reporterEmail: null, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, finding);
     }
@@ -110,7 +111,7 @@ public sealed class FindingsController(
         // between a controller-side check and the write can never become the owner.
         var result = await findings.UpdateAssignmentAsync(id,
             new FindingAssignmentUpdate(request.AssignedToUserId, request.DueAt, request.Version!.Value),
-            user.Id, cancellationToken);
+            AuditActor.FromUser(user), cancellationToken);
 
         if (result.Outcome == FindingAssignmentOutcome.InvalidAssignee)
         {

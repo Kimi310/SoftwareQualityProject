@@ -2,6 +2,7 @@ using Database;
 using Database.Entities;
 using Database.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Service.Audit;
 using Service.Dto;
 using Service.Rules;
 
@@ -109,7 +110,7 @@ public sealed class FindingFilterTests(PostgresFixture postgres)
     {
         await using var database = postgres.CreateContext();
         var created = await Repository(database).CreateAsync(
-            new NewFinding($"{_token} {title}", "Description", $"{_token} {asset}", severity), null, null, default);
+            new NewFinding($"{_token} {title}", "Description", $"{_token} {asset}", severity), AuditActor.PublicReporter, null, default);
         await database.Database.ExecuteSqlAsync(
             $"UPDATE findings SET status = {status}, assigned_to_user_id = {assignee} WHERE id = {created.Id}");
         return created.Id;

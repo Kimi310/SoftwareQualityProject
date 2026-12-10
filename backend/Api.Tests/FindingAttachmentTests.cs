@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Service.Attachments;
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -269,14 +270,14 @@ public sealed class FindingAttachmentTests
         public Task<IReadOnlyList<FindingAttachmentSummary>?> ListAsync(int findingId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<FindingAttachmentSummary>?>(Exists ? [Summary()] : null);
 
-        public Task<AttachmentAddResult> AddAsync(int findingId, NewFindingAttachment attachment, int uploadedByUserId,
+        public Task<AttachmentAddResult> AddAsync(int findingId, NewFindingAttachment attachment, AuditActor uploader,
             int maxAttachmentsPerFinding, CancellationToken cancellationToken)
         {
             if (Outcome != AttachmentAddOutcome.Added)
                 return Task.FromResult(Outcome == AttachmentAddOutcome.NotFound
                     ? AttachmentAddResult.NotFound
                     : AttachmentAddResult.LimitReached);
-            Added.Add((findingId, attachment, uploadedByUserId));
+            Added.Add((findingId, attachment, uploader.UserId!.Value));
             return Task.FromResult(AttachmentAddResult.Added(Summary()));
         }
 

@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Globalization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
 using Service.Attachments;
+using Service.Audit;
 using Service.Interfaces;
 using Service.Services;
 
@@ -37,6 +39,8 @@ public static class DependencyInjection
         services.AddScoped<IPublicReportRepository, PublicReportRepository>();
         services.AddScoped<IFindingRepository, FindingRepository>();
         services.AddScoped<IFindingAttachmentRepository, FindingAttachmentRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, LoggingAuthorizationResultHandler>();
         services.AddOptions<AttachmentOptions>()
             .Bind(configuration.GetSection(AttachmentOptions.SectionName))
             .ValidateDataAnnotations()

@@ -1,3 +1,4 @@
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -9,6 +10,6 @@ public sealed class PublicReportRepository(IFindingRepository findings) : IPubli
     {
         await findings.CreateAsync(
             new NewFinding(report.Title, report.Description, report.AffectedAsset, report.Severity),
-            reportedByUserId: null, reporterEmail: report.ReporterEmail, cancellationToken);
+            AuditActor.PublicReporter, reporterEmail: report.ReporterEmail, cancellationToken);
     }
 }

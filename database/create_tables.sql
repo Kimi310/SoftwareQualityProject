@@ -59,11 +59,28 @@ CREATE TABLE finding_links (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Append-only and hash-chained: the triggers, functions and the vms_app role are created by the EF migration
+-- StructuredAuditTrail (backend/Database/Migrations), which is the source of truth.
 CREATE TABLE finding_audit_events (
     id SERIAL PRIMARY KEY,
     finding_id INTEGER NOT NULL REFERENCES findings (id),
+    actor_type TEXT NOT NULL CONSTRAINT finding_audit_events_actor_type_check
+        CHECK (actor_type IN ('user', 'public_reporter', 'system')),
     actor_user_id INTEGER REFERENCES users (id),
-    action TEXT NOT NULL,
-    details TEXT,
-    occurred_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    actor_name TEXT,
+    actor_role TEXT,
+    action TEXT NOT NULL CONSTRAINT finding_audit_events_action_check CHECK (action IN ('finding_created',
+        'finding_reported', 'assignee_changed', 'due_date_changed', 'attachment_added', 'status_changed',
+        'details_edited')),
+    details JSONB,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    trace_id TEXT,
+    chain_seq BIGINT NOT NULL DEFAULT 0,
+    prev_hash CHAR(64),
+    row_hash CHAR(64) NOT NULL DEFAULT '',
+    CONSTRAINT finding_audit_events_actor_check CHECK ((actor_type = 'user') = (actor_user_id IS NOT NULL))
 );
+
+CREATE INDEX ix_finding_audit_events_finding_occurred ON finding_audit_events (finding_id, occurred_at);
+CREATE INDEX ix_finding_audit_events_occurred ON finding_audit_events (occurred_at);
+CREATE UNIQUE INDEX ux_finding_audit_events_chain_seq ON finding_audit_events (chain_seq);

@@ -1,11 +1,15 @@
+using Database.Audit;
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 
 namespace Database.Repositories;
 
-public sealed class FindingAttachmentRepository(AppDbContext database, TimeProvider timeProvider)
+public sealed class FindingAttachmentRepository(
+    AppDbContext database, TimeProvider timeProvider, ILogger<FindingAttachmentRepository>? logger = null)
     : IFindingAttachmentRepository
 {
     public async Task<IReadOnlyList<FindingAttachmentSummary>?> ListAsync(
@@ -24,8 +28,11 @@ public sealed class FindingAttachmentRepository(AppDbContext database, TimeProvi
     }
 
     public async Task<AttachmentAddResult> AddAsync(int findingId, NewFindingAttachment attachment,
-        int uploadedByUserId, int maxAttachmentsPerFinding, CancellationToken cancellationToken)
+        AuditActor uploader, int maxAttachmentsPerFinding, CancellationToken cancellationToken)
     {
+        var uploadedByUserId = uploader.UserId
+            ?? throw new ArgumentException("Only signed-in users can attach evidence.", nameof(uploader));
+
         await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
         // Lock the finding row until commit: concurrent uploads to the same finding queue here, so the count
@@ -55,12 +62,15 @@ public sealed class FindingAttachmentRepository(AppDbContext database, TimeProvi
             CreatedAt = now
         };
         database.FindingAttachments.Add(entity);
-        database.FindingAuditEvents.Add(FindingRepository.NewAuditEvent(findingId, uploadedByUserId,
-            FindingRepository.AttachmentAddedAction, oldValue: null,
-            newValue: new { entity.FileName, entity.SizeBytes, entity.Sha256 }, now));
+        await database.SaveChangesAsync(cancellationToken);
 
+        // Saved second, inside the same transaction, so the event can name the stored attachment's id.
+        var auditEvent = AuditTrail.Record(database, findingId, uploader, AuditActions.AttachmentAdded,
+            new AuditDetails(Attachment: new AuditAttachment(entity.Id, entity.FileName, entity.SizeBytes, entity.Sha256)),
+            now);
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        AuditTrail.LogRecorded(logger, [auditEvent]);
 
         var uploaderName = await database.Users.AsNoTracking()
             .Where(u => u.Id == uploadedByUserId).Select(u => u.DisplayName)

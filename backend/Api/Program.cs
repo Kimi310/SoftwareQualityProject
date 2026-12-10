@@ -1,6 +1,4 @@
 using Api.Setup;
-using Database;
-using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -8,13 +6,8 @@ builder.Services.AddApplicationServices(builder.Configuration, builder.Environme
 
 var app = builder.Build();
 
-// Development only: apply pending EF migrations on startup.
-// For anything beyond a single instance, run migrations as a separate step instead.
-if (app.Environment.IsDevelopment())
-{
-    using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
-}
+// Migrations are applied by the separate migrator service (the database owner). The API connects with a
+// least-privilege account that cannot change the schema or rewrite the audit trail.
 
 // Order matters: error handling first, then CORS, then endpoints
 app.UseExceptionHandler();
