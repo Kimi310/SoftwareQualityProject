@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/context'
+import { canReadAuditTrail } from '../audit/permissions'
 import { FindingAttachments } from '../components/FindingAttachments'
 import { DetailsForm, StatusForm } from '../components/FindingChangeForms'
 import { Icon } from '../components/Icon'
@@ -71,6 +72,7 @@ export function FindingDetailPage() {
             <FindingDetailView finding={finding} users={users} canAssign={canAssign} notice={notice}
               canChange={canChangeFinding(role, session.user?.id, finding.assignedToUserId)}
               canAcceptRisk={canAcceptRisk(role)}
+              canReadHistory={canReadAuditTrail(role)}
               onSaved={(updated, message) => {
                 setFinding(updated)
                 setNotice(message)
@@ -97,6 +99,8 @@ type DetailProps = {
   /** May change this finding's status and details (FIND-06); the API checks it again. */
   canChange?: boolean
   canAcceptRisk?: boolean
+  /** PMs and auditors get a link to this finding's audit trail; nobody else sees it. */
+  canReadHistory?: boolean
   /** A confirmation to show, such as "Status saved." */
   notice?: string
   onSaved: (finding: FindingDetail, notice: string) => void
@@ -104,7 +108,8 @@ type DetailProps = {
 }
 
 export function FindingDetailView({
-  finding, users, canAssign, canChange = false, canAcceptRisk = false, notice = '', onSaved, onReload,
+  finding, users, canAssign, canChange = false, canAcceptRisk = false, canReadHistory = false, notice = '', onSaved,
+  onReload,
 }: DetailProps) {
   const [editing, setEditing] = useState(false)
   const saved = (updated: FindingDetail, message: string) => {
@@ -123,6 +128,9 @@ export function FindingDetailView({
           {finding.isOverdue && <span className="badge badge-overdue">Overdue</span>}
         </p>
       </div>
+      {canReadHistory && <Link className="button" to={`/audit?finding=${finding.id}`}>
+        <Icon name="history" />View history
+      </Link>}
     </header>
     {notice && <p className="notice notice-success" role="status"><Icon name="check" />{notice}</p>}
     <div className="finding-detail-grid">
