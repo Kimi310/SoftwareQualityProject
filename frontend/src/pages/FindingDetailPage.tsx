@@ -224,7 +224,9 @@ function AssignmentForm({ finding, users, onSaved, onReload }: AssignmentProps) 
       onChange={event => setDueDay(event.target.value)} />
     {errors.dueAt
       ? <p className="field-error" id="due-date-error">{errors.dueAt}</p>
-      : <p className="field-hint" id="due-date-hint">Due by the end of the chosen day, your local time.</p>}
+      : <p className="field-hint" id="due-date-hint">
+        {!finding.dueAt && 'No due date yet. '}Due by the end of the chosen day, your local time.
+      </p>}
 
     {errors.form && <div className="notice notice-error" role="alert">
       <p>{errors.form}</p>

@@ -1,5 +1,6 @@
 using Database.Audit;
 using Database.Entities;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
@@ -56,7 +57,7 @@ public sealed class FindingRepository(
         int page, FindingFilter filter, CancellationToken cancellationToken)
     {
         var now = UtcNow;
-        var rows = await ApplyFilter(database.Findings.AsNoTracking(), filter)
+        var rows = await ApplyFilter(database.Findings.AsNoTracking(), filter, now)
             .OrderByDescending(finding => finding.Id)
             .Skip((page - 1) * 50)
             .Take(50)
@@ -83,8 +84,10 @@ public sealed class FindingRepository(
             .ToListAsync(cancellationToken);
 
     /// <summary>Applies every filter that is set (AND). Text filters are case-insensitive substring matches.</summary>
-    private static IQueryable<Finding> ApplyFilter(IQueryable<Finding> findings, FindingFilter filter)
+    private static IQueryable<Finding> ApplyFilter(IQueryable<Finding> findings, FindingFilter filter, DateTime now)
     {
+        if (filter.OverdueOnly)
+            findings = findings.Where(OverdueAt(now));
         if (filter.Status is { } status)
             findings = findings.Where(f => f.Status == status);
         if (filter.OpenOnly)
@@ -109,6 +112,16 @@ public sealed class FindingRepository(
             findings = findings.Where(f => EF.Functions.ILike(f.Title, pattern, LikeEscape));
         }
         return findings;
+    }
+
+    /// <summary>
+    /// FindingRules.GetSlaState's Overdue case as SQL, for filtering in the database. It must match the C# rule
+    /// exactly; FindingSlaTests checks the two agree on every kind of finding.
+    /// </summary>
+    private static Expression<Func<Finding, bool>> OverdueAt(DateTime now)
+    {
+        var closed = FindingStatuses.Closed;
+        return finding => finding.DueAt != null && finding.DueAt < now && !closed.Contains(finding.Status);
     }
 
     private const string LikeEscape = @"\";
@@ -322,25 +335,46 @@ public sealed class FindingRepository(
     public async Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken)
     {
         var now = UtcNow;
-        var closedStatuses = FindingStatuses.Closed;
+        // One snapshot for both queries, so the overdue list and the counts can't disagree mid-change.
+        await using var snapshot = await database.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead, cancellationToken);
 
-        var findings = await database.Findings.AsNoTracking()
-            .Where(f => !closedStatuses.Contains(f.Status))
-            .Select(f => new { f.Severity, f.Status, f.DueAt })
+        // Every finding, closed ones too, sorted into its SLA state by the same rule the list and detail use.
+        var findings = (await database.Findings.AsNoTracking()
+                .Select(f => new { f.Severity, f.Status, f.DueAt })
+                .ToListAsync(cancellationToken))
+            .Select(f => new
+            {
+                Severity = f.Severity.ToLowerInvariant(), f.Status,
+                State = FindingRules.GetSlaState(f.DueAt, f.Status, now)
+            })
+            .ToList();
+        var open = findings.Where(f => f.State != SlaState.Closed).ToList();
+        var onTrack = open.Count(f => f.State == SlaState.OnTrack);
+        var overdue = open.Where(f => f.State == SlaState.Overdue).ToList();
+
+        var mostOverdue = await database.Findings.AsNoTracking()
+            .Where(OverdueAt(now))
+            .OrderBy(f => f.DueAt).ThenBy(f => f.Id)
+            .Take(5)
+            .Select(f => new OverdueFinding(f.Id, f.Title, f.Severity, f.DueAt!.Value,
+                f.AssignedToUser != null ? f.AssignedToUser.DisplayName : null))
             .ToListAsync(cancellationToken);
+        await snapshot.CommitAsync(cancellationToken);
 
-        var bySeverity = findings
-            .GroupBy(f => f.Severity.ToLowerInvariant())
-            .ToDictionary(g => g.Key, g => g.Count());
-
-        var byStatus = findings
-            .GroupBy(f => f.Status)
-            .ToDictionary(g => g.Key, g => g.Count());
-
-        var overdueCount = findings.Count(f => FindingRules.IsOverdue(f.DueAt, f.Status, now));
-
-        return new FindingSummaryStats(bySeverity, byStatus, overdueCount, findings.Count);
+        return new FindingSummaryStats(
+            BySeverity: CountBy(open, f => f.Severity),
+            ByStatus: CountBy(findings, f => f.Status),
+            Total: findings.Count,
+            TotalOpen: open.Count,
+            Sla: new SlaSummary(onTrack, overdue.Count, open.Count(f => f.State == SlaState.NoDueDate),
+                FindingRules.CompliancePercent(onTrack, overdue.Count)),
+            OverdueBySeverity: CountBy(overdue, f => f.Severity),
+            MostOverdue: mostOverdue);
     }
+
+    private static Dictionary<string, int> CountBy<T>(IEnumerable<T> items, Func<T, string> key) =>
+        items.GroupBy(key).ToDictionary(group => group.Key, group => group.Count());
 
     /// <summary>
     /// Checks the assignee while holding a share lock on their user row until the transaction ends, so a

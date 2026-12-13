@@ -44,6 +44,11 @@ describe('FindingDetailView', () => {
     expect(markup).toContain('No due date')
   })
 
+  it('tells assigners when there is no due date yet, as viewers are told', () => {
+    expect(render({ canAssign: true, finding: { ...finding, dueAt: null } })).toContain('No due date yet.')
+    expect(render({ canAssign: true })).not.toContain('No due date')
+  })
+
   it('lets assigners pick an assignee and a due date', () => {
     const markup = render({ canAssign: true })
     expect(markup).toContain('<select')

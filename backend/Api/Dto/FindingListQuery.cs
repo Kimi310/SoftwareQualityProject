@@ -41,6 +41,10 @@ public sealed class FindingListQuery : IValidatableObject
     [FromQuery(Name = "open")]
     public bool Open { get; init; }
 
+    /// <summary>true for only open findings whose due date has passed.</summary>
+    [FromQuery(Name = "overdue")]
+    public bool Overdue { get; init; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (Status is not null && !FindingStatuses.IsValid(Status))
@@ -55,7 +59,7 @@ public sealed class FindingListQuery : IValidatableObject
 
     public FindingFilter ToFilter() => new(
         Status, Severity, ParseAssigneeId(), Assignee == Unassigned,
-        Blank(Asset), Blank(Q), Open);
+        Blank(Asset), Blank(Q), Open, Overdue);
 
     private int? ParseAssigneeId() =>
         int.TryParse(Assignee, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;

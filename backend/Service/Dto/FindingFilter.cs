@@ -11,7 +11,8 @@ public sealed record FindingFilter(
     bool UnassignedOnly = false,
     string? Asset = null,
     string? TitleSearch = null,
-    bool OpenOnly = false)
+    bool OpenOnly = false,
+    bool OverdueOnly = false)
 {
     public static readonly FindingFilter None = new();
 }

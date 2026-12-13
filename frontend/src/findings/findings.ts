@@ -25,6 +25,8 @@ export type FindingFilters = {
   /** Text in the title. */
   q?: string
   open?: boolean
+  /** Only open findings whose due date has passed (decided by the API, the same rule as the dashboard). */
+  overdue?: boolean
 }
 
 export function canCreateFinding(role?: string | null) {
@@ -81,6 +83,7 @@ export function filtersFromParams(params: URLSearchParams): FindingFilters {
     asset: text(params.get('asset')),
     q: text(params.get('q')),
     open: params.get('open') === 'true' || undefined,
+    overdue: params.get('overdue') === 'true' || undefined,
   }
 }
 
@@ -97,6 +100,7 @@ export function filtersToParams(filters: FindingFilters, page = 1) {
     if (value) params.set(key, value)
   }
   if (filters.open) params.set('open', 'true')
+  if (filters.overdue) params.set('overdue', 'true')
   if (page > 1) params.set('page', String(page))
   return params
 }
@@ -121,6 +125,14 @@ export function dueDateToIso(day: string) {
 }
 
 /** The calendar day (yyyy-mm-dd, local time) of a timestamp, for a date input or a table cell. */
+/**
+ * Whole days since the due date, for display only. Whether a finding is overdue at all is decided by the API
+ * (FindingRules.GetSlaState), never here.
+ */
+export function daysOverdue(dueAt: string, now = new Date()) {
+  return Math.max(0, Math.floor((now.getTime() - new Date(dueAt).getTime()) / 86_400_000))
+}
+
 export function isoToDay(iso?: string | null) {
   if (!iso) return ''
   const value = new Date(iso)
