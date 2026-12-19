@@ -1,54 +1,48 @@
 import { ApiError } from '../api/client'
 
-export type AssignmentErrors = { assignee?: string; dueAt?: string; form?: string; conflict?: boolean }
-
-/** Turns a failed assignment save into messages for the assignee field, the due-date field or the form. */
-export function saveErrors(failure: unknown): AssignmentErrors {
-  if (!(failure instanceof ApiError)) return { form: 'Could not save the assignment. Please try again.' }
-  if (failure.status === 409)
-    return { form: 'Someone else changed this finding. Reload it to see their change, then try again.', conflict: true }
-  if (failure.status === 403) return { form: 'You do not have permission to assign findings.' }
-  if (failure.status === 401) return { form: 'Your session has expired. Please sign in again.' }
-  if (failure.status === 404) return { form: 'This finding no longer exists.' }
-  if (failure.status === 400) {
-    const errors: AssignmentErrors = {}
-    for (const [field, messages] of Object.entries(failure.validationErrors)) {
-      const key = field.toLowerCase()
-      if (key.includes('assigned')) errors.assignee = messages[0]
-      else if (key.includes('due')) errors.dueAt = messages[0]
-      else errors.form = messages[0]
-    }
-    if (!errors.assignee && !errors.dueAt && !errors.form) errors.form = failure.message
-    return errors
-  }
-  return { form: 'Could not save the assignment. Please try again.' }
-}
-
 export type ChangeErrors = { fields: Record<string, string>; form?: string; conflict?: boolean }
 
 /**
- * Turns a failed status change or edit into messages. Field errors are keyed by the request field in lower case
- * ("reason", "title", "affectedasset"), whatever casing or "$." prefix the API used.
+ * Turns a failed assignment, status change or edit into messages. Field errors are keyed by the request field in
+ * lower case ("reason", "title", "affectedasset", "dueat"), whatever casing or "$." prefix the API used.
  */
 export function changeErrors(failure: unknown, what: string): ChangeErrors {
-  const fallback = { fields: {}, form: `Could not save the ${what}. Please try again.` }
-  if (!(failure instanceof ApiError)) return fallback
-  if (failure.status === 409)
-    return { fields: {}, form: 'Someone else changed this finding. Reload it to see their change, then try again.', conflict: true }
-  if (failure.status === 403) return { fields: {}, form: `You are not allowed to change the ${what} of this finding.` }
-  if (failure.status === 401) return { fields: {}, form: 'Your session has expired. Please sign in again.' }
-  if (failure.status === 404) return { fields: {}, form: 'This finding no longer exists.' }
-  if (failure.status === 413) return { fields: {}, form: 'That is too much text to save.' }
-  if (failure.status === 400) {
-    const fields: Record<string, string> = {}
-    let form: string | undefined
-    for (const [field, messages] of Object.entries(failure.validationErrors)) {
-      const key = field.replace(/^\$\./, '').toLowerCase()
-      if (key) fields[key] = messages[0]
-      else form = messages[0]
-    }
-    if (!form && Object.keys(fields).length === 0) form = failure.message
-    return { fields, ...(form && { form }) }
+  const formError = (form: string, conflict?: boolean) => ({ fields: {}, form, conflict })
+
+  if (!(failure instanceof ApiError)) return formError(`Could not save the ${what}. Please try again.`)
+  switch (failure.status) {
+    case 400: return validationErrors(failure)
+    case 401: return formError('Your session has expired. Please sign in again.')
+    case 403: return formError(`You are not allowed to change the ${what} of this finding.`)
+    case 404: return formError('This finding no longer exists.')
+    case 409: return formError('Someone else changed this finding. Reload it to see their change, then try again.', true)
+    case 413: return formError('That is too much text to save.')
+    default: return formError(`Could not save the ${what}. Please try again.`)
   }
-  return fallback
+}
+
+function validationErrors(failure: ApiError): ChangeErrors {
+  const fields: Record<string, string> = {}
+  let form: string | undefined
+  for (const [field, messages] of Object.entries(failure.validationErrors)) {
+    const key = field.replace(/^\$\./, '').toLowerCase()
+    if (key) fields[key] = messages[0]
+    else form = messages[0]
+  }
+  if (!form && Object.keys(fields).length === 0) form = failure.message
+  return { fields, form }
+}
+
+export type AssignmentErrors = { assignee?: string; dueAt?: string; form?: string; conflict?: boolean }
+
+/** The same as changeErrors, with the two assignment fields picked out for the assignment form. */
+export function saveErrors(failure: unknown): AssignmentErrors {
+  const { fields: { assignedtouserid, dueat, ...others }, form, conflict } = changeErrors(failure, 'assignment')
+  return {
+    assignee: assignedtouserid,
+    dueAt: dueat,
+    // A validation error for any other field has nowhere else to go, so it is shown on the form.
+    form: form ?? Object.values(others)[0],
+    conflict,
+  }
 }

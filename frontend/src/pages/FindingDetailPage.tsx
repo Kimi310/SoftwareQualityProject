@@ -6,10 +6,9 @@ import { canReadAuditTrail } from '../audit/permissions'
 import { FindingAttachments } from '../components/FindingAttachments'
 import { DetailsForm, StatusForm } from '../components/FindingChangeForms'
 import { Icon } from '../components/Icon'
-import { canUploadAttachment } from '../findings/attachments'
 import {
-  canAcceptRisk, canAssignFinding, canChangeFinding, canViewFindings, earliestDueDay, findingReference, getFinding, isoToDay, loadAssignableUsers,
-  updateAssignment, type AssignableUser, type FindingDetail,
+  canAcceptRisk, canAssignFinding, canChangeFinding, canUploadAttachment, canViewFindings, earliestDueDay,
+  findingReference, getFinding, isoToDay, loadAssignableUsers, updateAssignment, type AssignableUser, type FindingDetail,
 } from '../findings/findings'
 import { saveErrors, type AssignmentErrors as FormErrors } from '../findings/assignmentErrors'
 import './FindingDetailPage.css'

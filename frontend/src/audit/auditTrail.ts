@@ -1,7 +1,5 @@
 import { api } from '../api/client'
 import type { components } from '../api/schema'
-import { pageFromParams } from '../findings/findings'
-import { canReadAuditTrail } from './permissions'
 
 // Imported only by the lazily loaded AuditTrailPage, so other roles never download this module.
 
@@ -26,17 +24,8 @@ export function isAuditAction(value: string | null | undefined): value is AuditA
   return value != null && Object.hasOwn(auditActions, value)
 }
 
-/** Refused in the browser, before any request: the user's role may not read the audit trail. */
-export class NotAllowedError extends Error {
-  constructor() {
-    super('Only PMs and auditors can read the audit trail.')
-    this.name = 'NotAllowedError'
-  }
-}
-
-function assertAllowed(role: string | null | undefined) {
-  if (!canReadAuditTrail(role)) throw new NotAllowedError()
-}
+/** Events per page; matches IAuditRepository.PageSize on the API. */
+export const auditPageSize = 50
 
 /** The trail's filters as kept in the page URL. Days are yyyy-mm-dd in the user's time zone. */
 export type AuditFilters = {
@@ -66,25 +55,20 @@ export function parseFindingReference(text: string | null | undefined) {
 
 export function auditFiltersFromParams(params: URLSearchParams): AuditFilters {
   const action = params.get('action')
-  const filters: AuditFilters = {
+  return {
     finding: parseFindingReference(params.get('finding')),
     action: isAuditAction(action) ? action : undefined,
     actor: positiveId(params.get('actor')),
     from: validDay(params.get('from')),
     to: validDay(params.get('to')),
   }
-  return Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== undefined)) as AuditFilters
-}
-
-export function auditPageFromParams(params: URLSearchParams) {
-  return pageFromParams(params)
 }
 
 /** The URL for a page of the trail; unset filters and page 1 are left out. */
 export function auditFiltersToParams(filters: AuditFilters, page = 1) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters))
-    if (value !== undefined && value !== '') params.set(key, String(value))
+    if (value !== undefined) params.set(key, String(value))
   if (page > 1) params.set('page', String(page))
   return params
 }
@@ -103,25 +87,24 @@ export function endOfDay(day: string) {
   return new Date(`${day}T23:59:59.999`).toISOString()
 }
 
-export async function loadAuditEvents(
-  role: string | null | undefined, page: number, filters: AuditFilters, signal?: AbortSignal,
-) {
-  assertAllowed(role)
+// Who may call these is decided by the router (RequireRole) and enforced by the API (ReadAuditTrail policy).
+
+export async function loadAuditEvents(page: number, filters: AuditFilters, signal?: AbortSignal) {
+  // openapi-fetch leaves undefined values out of the query string.
   const query = {
     page,
-    ...(filters.finding !== undefined && { findingId: filters.finding }),
-    ...(filters.action !== undefined && { action: filters.action }),
-    ...(filters.actor !== undefined && { actorUserId: filters.actor }),
-    ...(filters.from !== undefined && { from: startOfDay(filters.from) }),
-    ...(filters.to !== undefined && { to: endOfDay(filters.to) }),
+    findingId: filters.finding,
+    action: filters.action,
+    actorUserId: filters.actor,
+    from: filters.from && startOfDay(filters.from),
+    to: filters.to && endOfDay(filters.to),
   }
   const { data } = await api.GET('/audit-events', { params: { query }, signal })
   if (!data) throw new Error('The API returned no audit events.')
   return data
 }
 
-export async function verifyAuditTrail(role: string | null | undefined, signal?: AbortSignal) {
-  assertAllowed(role)
+export async function verifyAuditTrail(signal?: AbortSignal) {
   const { data } = await api.GET('/audit-events/integrity', { signal })
   if (!data) throw new Error('The API returned no integrity report.')
   return data
@@ -146,7 +129,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 const fieldNames: Record<string, string> = {
-  assignedToUserId: 'assignee', dueAt: 'due date', affectedAsset: 'asset',
+  assignedToUserId: 'assignee', dueAt: 'due date',
 }
 
 export function fieldLabel(field: string) {
@@ -202,17 +185,4 @@ export function describeActor(event: AuditEvent) {
   if (event.actorType === 'system') return event.actorName ? `System (${event.actorName})` : 'System'
   const role = event.actorRole === 'pm' ? 'PM' : event.actorRole
   return [event.actorName ?? `User ${event.actorUserId ?? '?'}`, role && `(${role})`].filter(Boolean).join(' ')
-}
-
-/** A long hash cut to its start, for display; the full value goes in a tooltip. */
-export function shortHash(value: string | undefined, length = 12) {
-  if (!value) return ''
-  const bare = value.replace(/^sha256:/, '')
-  return bare.length > length ? `${bare.slice(0, length)}…` : bare
-}
-
-export function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }

@@ -72,11 +72,8 @@ public sealed class FindingAttachmentRepository(
         await transaction.CommitAsync(cancellationToken);
         AuditTrail.LogRecorded(logger, [auditEvent]);
 
-        var uploaderName = await database.Users.AsNoTracking()
-            .Where(u => u.Id == uploadedByUserId).Select(u => u.DisplayName)
-            .SingleOrDefaultAsync(cancellationToken);
         return AttachmentAddResult.Added(new FindingAttachmentSummary(entity.Id, entity.FileName, entity.ContentType,
-            entity.SizeBytes, entity.Sha256, uploaderName, entity.CreatedAt));
+            entity.SizeBytes, entity.Sha256, uploader.Name, entity.CreatedAt));
     }
 
     public Task<AttachmentFile?> GetFileAsync(int findingId, int attachmentId, CancellationToken cancellationToken) =>

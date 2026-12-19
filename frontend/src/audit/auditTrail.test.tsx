@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { AuditTable } from '../pages/AuditTrailPage'
 import {
   auditFiltersFromParams, auditFiltersToParams, describeActor, describeEvent, endOfDay, loadAuditEvents,
-  NotAllowedError, parseFindingReference, startOfDay, verifyAuditTrail, type AuditEvent,
+  parseFindingReference, startOfDay, verifyAuditTrail, type AuditEvent,
 } from './auditTrail'
 
 vi.mock('../api/client', async importOriginal => {
@@ -17,16 +17,10 @@ afterEach(() => vi.resetAllMocks())
 
 const ok = <T,>(data: T) => ({ data, response: new Response() })
 
-describe('requests are refused in the browser for other roles', () => {
-  it.each(['analyst', 'developer', 'pending', 'Auditor', undefined, null])('sends nothing for %j', async role => {
-    await expect(loadAuditEvents(role, 1, {})).rejects.toBeInstanceOf(NotAllowedError)
-    await expect(verifyAuditTrail(role)).rejects.toBeInstanceOf(NotAllowedError)
-    expect(api.GET).not.toHaveBeenCalled()
-  })
-
+describe('audit trail requests', () => {
   it('sends only the filters that are set', async () => {
     vi.mocked(api.GET).mockResolvedValue(ok([]) as never)
-    await loadAuditEvents('auditor', 2, { finding: 44, action: 'status_changed' })
+    await loadAuditEvents(2, { finding: 44, action: 'status_changed' })
     expect(api.GET).toHaveBeenCalledWith('/audit-events', {
       params: { query: { page: 2, findingId: 44, action: 'status_changed' } }, signal: undefined,
     })
@@ -34,7 +28,7 @@ describe('requests are refused in the browser for other roles', () => {
 
   it('sends days as the start and end of the local day', async () => {
     vi.mocked(api.GET).mockResolvedValue(ok([]) as never)
-    await loadAuditEvents('pm', 1, { from: '2027-01-05', to: '2027-01-06', actor: 9 })
+    await loadAuditEvents(1, { from: '2027-01-05', to: '2027-01-06', actor: 9 })
     expect(api.GET).toHaveBeenCalledWith('/audit-events', {
       params: { query: { page: 1, actorUserId: 9, from: startOfDay('2027-01-05'), to: endOfDay('2027-01-06') } },
       signal: undefined,
@@ -43,9 +37,9 @@ describe('requests are refused in the browser for other roles', () => {
       .toBe(24 * 60 * 60 * 1000 - 1)
   })
 
-  it('verifies the chain for PMs', async () => {
+  it('verifies the chain', async () => {
     vi.mocked(api.GET).mockResolvedValue(ok({ intact: true, eventCount: 3 }) as never)
-    expect(await verifyAuditTrail('pm')).toEqual({ intact: true, eventCount: 3 })
+    expect(await verifyAuditTrail()).toEqual({ intact: true, eventCount: 3 })
     expect(api.GET).toHaveBeenCalledWith('/audit-events/integrity', { signal: undefined })
   })
 })

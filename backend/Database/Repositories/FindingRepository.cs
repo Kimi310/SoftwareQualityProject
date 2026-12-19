@@ -153,8 +153,8 @@ public sealed class FindingRepository(
             return FindingAssignmentResult.Conflict;
 
         var now = UtcNow;
-        var changed = false;
         var auditEvents = new List<FindingAuditEvent>();
+        // Tracked separately: the AssignedToUser navigation is not refreshed when only the foreign key changes.
         var displayedAssigneeName = finding.AssignedToUser?.DisplayName;
 
         if (update.AssignedToUserId is { } assignee && assignee != finding.AssignedToUserId)
@@ -168,7 +168,6 @@ public sealed class FindingRepository(
                     AuditJson.Value(finding.AssignedToUserId), AuditJson.Value(assignee)), now));
             finding.AssignedToUserId = assignee;
             displayedAssigneeName = assigneeName;
-            changed = true;
         }
 
         if (update.DueAt is { } requestedDueAt)
@@ -182,11 +181,10 @@ public sealed class FindingRepository(
                 auditEvents.Add(AuditTrail.Record(database, finding.Id, actor, AuditActions.DueDateChanged,
                     AuditDetails.Change(AuditFields.DueAt, AuditJson.Value(finding.DueAt), AuditJson.Value(dueAt)), now));
                 finding.DueAt = dueAt;
-                changed = true;
             }
         }
 
-        if (changed)
+        if (auditEvents.Count > 0)
         {
             finding.UpdatedAt = now;
             try
@@ -332,6 +330,9 @@ public sealed class FindingRepository(
         return FindingChangeResult.Updated(ToDetail(finding, now, finding.AssignedToUser?.DisplayName));
     }
 
+    /// <summary>How many of the longest-overdue findings the dashboard lists.</summary>
+    private const int MostOverdueShown = 5;
+
     public async Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken)
     {
         var now = UtcNow;
@@ -354,7 +355,7 @@ public sealed class FindingRepository(
         var mostOverdue = await database.Findings.AsNoTracking()
             .Where(OverdueAt(now))
             .OrderBy(f => f.DueAt).ThenBy(f => f.Id)
-            .Take(5)
+            .Take(MostOverdueShown)
             .Select(f => new OverdueFinding(f.Id, f.Title, f.Severity, f.DueAt!.Value,
                 f.AssignedToUser != null ? f.AssignedToUser.DisplayName : null))
             .ToListAsync(cancellationToken);

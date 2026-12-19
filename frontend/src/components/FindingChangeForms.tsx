@@ -101,12 +101,14 @@ export function DetailsForm({ finding, onSaved, onReload, onCancel }: ChangeForm
 
   async function submit(event: FormEvent) {
     event.preventDefault()
+    // Error keys are lower case to match the keys changeErrors gives API validation errors ("affectedasset").
     const fields: Record<string, string> = {}
     for (const field of ['title', 'affectedAsset', 'description'] as const)
       if (!values[field].trim()) fields[field.toLowerCase()] = 'This field is required.'
     if (Object.keys(fields).length) return setErrors({ fields })
     const change = changes()
-    if (Object.keys(change).length === 1) return setErrors({ fields: {}, form: 'Change at least one field first.' })
+    const editedFields = Object.keys(change).filter(key => key !== 'version')
+    if (editedFields.length === 0) return setErrors({ fields: {}, form: 'Change at least one field first.' })
     setSaving(true)
     setErrors({ fields: {} })
     try {
@@ -117,7 +119,7 @@ export function DetailsForm({ finding, onSaved, onReload, onCancel }: ChangeForm
     }
   }
 
-  const field = (key: string) => ({
+  const errorProps = (key: string) => ({
     'aria-invalid': !!errors.fields[key],
     'aria-describedby': errors.fields[key] ? `edit-${key}-error` : undefined,
   })
@@ -125,23 +127,23 @@ export function DetailsForm({ finding, onSaved, onReload, onCancel }: ChangeForm
   return <form className="assignment-form details-form" onSubmit={submit} noValidate aria-label="Edit finding">
     <label htmlFor="edit-title">Title</label>
     <input id="edit-title" value={values.title} maxLength={reportLimits.title} disabled={saving} required
-      onChange={set('title')} {...field('title')} />
+      onChange={set('title')} {...errorProps('title')} />
     <FieldError id="edit-title-error" message={errors.fields.title} />
 
     <label htmlFor="edit-severity">Severity</label>
-    <select id="edit-severity" value={values.severity} disabled={saving} onChange={set('severity')} {...field('severity')}>
+    <select id="edit-severity" value={values.severity} disabled={saving} onChange={set('severity')} {...errorProps('severity')}>
       {findingSeverities.map(severity => <option key={severity} value={severity}>{severity}</option>)}
     </select>
     <FieldError id="edit-severity-error" message={errors.fields.severity} />
 
     <label htmlFor="edit-asset">Asset / component</label>
     <input id="edit-asset" value={values.affectedAsset} maxLength={reportLimits.affectedAsset} disabled={saving}
-      required onChange={set('affectedAsset')} {...field('affectedasset')} />
+      required onChange={set('affectedAsset')} {...errorProps('affectedasset')} />
     <FieldError id="edit-affectedasset-error" message={errors.fields.affectedasset} />
 
     <label htmlFor="edit-description">Description</label>
     <textarea id="edit-description" rows={8} value={values.description} maxLength={reportLimits.description}
-      disabled={saving} required onChange={set('description')} {...field('description')} />
+      disabled={saving} required onChange={set('description')} {...errorProps('description')} />
     <FieldError id="edit-description-error" message={errors.fields.description} />
 
     <FormError errors={errors} onReload={onReload} />

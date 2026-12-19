@@ -16,17 +16,15 @@ export function DashboardPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
-      if (!canView) return
-      const controller = new AbortController()
-      loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-        .then(data => {
-          setSummary(data)
-          setError('')
-        })
+    if (!canView) return
+    const controller = new AbortController()
+    loadDashboardSummary(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then(data => {
+        setSummary(data)
+        setError('')
+      })
       .catch((e: unknown) => {
-        if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'CancellationError')) {
-          return
-        }
+        if (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'CancellationError')) return
         setError(e instanceof Error ? e.message : 'Failed to load dashboard')
       })
       .finally(() => setLoading(false))
@@ -85,11 +83,14 @@ function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+function overdueLabel(days: number) {
+  if (days === 0) return 'Less than a day'
+  return days === 1 ? '1 day' : `${days} days`
+}
+
 /** The dashboard's figures. Every number comes straight from the API's summary, so totals match the data. */
 export function DashboardView({ summary, now = new Date() }: { summary: FindingSummaryStats; now?: Date }) {
-  const sla = summary.sla ?? { onTrack: 0, overdue: 0, noDueDate: 0, compliancePercent: null }
-  const overdue = sla.overdue ?? 0
-  const compliance = sla.compliancePercent ?? null
+  const { onTrack = 0, overdue = 0, noDueDate = 0, compliancePercent: compliance = null } = summary.sla ?? {}
   const mostOverdue = summary.mostOverdue ?? []
 
   return <>
@@ -106,20 +107,24 @@ export function DashboardView({ summary, now = new Date() }: { summary: FindingS
             <span style={{ width: `${compliance}%` }} />
           </div>
           <p className="sla-caption">
-            {sla.onTrack} of {(sla.onTrack ?? 0) + overdue} open findings with a due date are on track.
+            {onTrack} of {onTrack + overdue} open findings with a due date are on track.
           </p>
         </>}
       </div>
       <dl className="sla-counts">
         <div className="sla-count">
-          <dt>On track</dt><dd>{sla.onTrack ?? 0}</dd>
+          <dt>On track</dt><dd>{onTrack}</dd>
         </div>
         <div className={`sla-count ${overdue > 0 ? 'sla-count-overdue' : ''}`}>
           <dt>Overdue</dt>
-          <dd>{overdue > 0 ? <Link to={overdueLink} aria-label={`${overdue} overdue findings, view them`}>{overdue}</Link> : 0}</dd>
+          <dd>
+            {overdue > 0
+              ? <Link to={overdueLink} aria-label={`${overdue} overdue findings, view them`}>{overdue}</Link>
+              : 0}
+          </dd>
         </div>
         <div className="sla-count">
-          <dt>No due date</dt><dd>{sla.noDueDate ?? 0}</dd>
+          <dt>No due date</dt><dd>{noDueDate}</dd>
         </div>
       </dl>
       <p className="sla-note">
@@ -146,7 +151,7 @@ export function DashboardView({ summary, now = new Date() }: { summary: FindingS
                 <Link to={`/findings/${finding.id}`}>{finding.title}</Link></td>
               <td><span className={`badge badge-${finding.severity}`}>{finding.severity}</span></td>
               <td><time dateTime={finding.dueAt}>{isoToDay(finding.dueAt)}</time></td>
-              <td className="overdue-days">{days === 0 ? 'Less than a day' : days === 1 ? '1 day' : `${days} days`}</td>
+              <td className="overdue-days">{overdueLabel(days)}</td>
               <td>{finding.assignedToName ?? <span className="muted">Unassigned</span>}</td>
             </tr>
           })}</tbody>

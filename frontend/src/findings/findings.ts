@@ -1,4 +1,5 @@
 import { api } from '../api/client'
+import { writeOptions } from '../api/csrf'
 import type { components } from '../api/schema'
 
 export type FindingSummary = components['schemas']['FindingSummary']
@@ -10,7 +11,8 @@ export type FindingSummaryStats = components['schemas']['FindingSummaryStats']
 
 /** Mirrors FindingStatuses.All on the backend (and its database constraint). */
 export const openFindingStatuses = ['new', 'triaged', 'in progress'] as const
-export const findingStatuses = [...openFindingStatuses, 'remediated', 'accepted risk'] as const
+export const closedFindingStatuses = ['remediated', 'accepted risk'] as const
+export const findingStatuses = [...openFindingStatuses, ...closedFindingStatuses] as const
 export const findingSeverities = ['critical', 'high', 'medium', 'low'] as const
 export const unassigned = 'unassigned'
 /** Mirrors the API's limit on text filters. */
@@ -62,8 +64,16 @@ export const maxReasonLength = 500
 
 /** Closing a finding needs a reason, which goes into the audit trail. */
 export function statusNeedsReason(status: string) {
-  return status === 'remediated' || status === 'accepted risk'
+  return (closedFindingStatuses as readonly string[]).includes(status)
 }
+
+/** FIND attachments: analysts, developers and PMs add evidence (UpdateFinding policy); auditors only read it. */
+export function canUploadAttachment(role?: string | null) {
+  return role === 'analyst' || role === 'developer' || role === 'pm'
+}
+
+/** Largest page number the API accepts. */
+export const maxPage = 1000000
 
 function oneOf(value: string | null, allowed: readonly string[]) {
   return value !== null && allowed.includes(value) ? value : undefined
@@ -90,7 +100,7 @@ export function filtersFromParams(params: URLSearchParams): FindingFilters {
 
 export function pageFromParams(params: URLSearchParams) {
   const page = Number(params.get('page'))
-  return Number.isInteger(page) && page >= 1 && page <= 1000000 ? page : 1
+  return Number.isInteger(page) && page >= 1 && page <= maxPage ? page : 1
 }
 
 /** The URL for a page of filtered findings; empty filters and page 1 are left out. */
@@ -125,15 +135,17 @@ export function dueDateToIso(day: string) {
   return new Date(year, month - 1, date, 23, 59, 59).toISOString()
 }
 
-/** The calendar day (yyyy-mm-dd, local time) of a timestamp, for a date input or a table cell. */
+const millisecondsPerDay = 24 * 60 * 60 * 1000
+
 /**
  * Whole days since the due date, for display only. Whether a finding is overdue at all is decided by the API
  * (FindingRules.GetSlaState), never here.
  */
 export function daysOverdue(dueAt: string, now = new Date()) {
-  return Math.max(0, Math.floor((now.getTime() - new Date(dueAt).getTime()) / 86_400_000))
+  return Math.max(0, Math.floor((now.getTime() - new Date(dueAt).getTime()) / millisecondsPerDay))
 }
 
+/** The calendar day (yyyy-mm-dd, local time) of a timestamp, for a date input or a table cell. */
 export function isoToDay(iso?: string | null) {
   if (!iso) return ''
   const value = new Date(iso)
@@ -147,21 +159,13 @@ export function earliestDueDay(discoveryDate: string | undefined, today = new Da
   return discoveryDate && discoveryDate > todayDay ? discoveryDate : todayDay
 }
 
-async function requestToken() {
-  const { data: csrf } = await api.GET('/auth/csrf', { signal: AbortSignal.timeout(10000) })
-  if (!csrf) throw new Error('The API returned no request verification token.')
-  return csrf.requestToken
-}
-
 export async function createFinding(finding: CreateFinding) {
-  const token = await requestToken()
   const { data } = await api.POST('/findings', {
     body: {
       title: finding.title, description: finding.description,
       affectedAsset: finding.affectedAsset, severity: finding.severity,
     },
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no created finding.')
 }
@@ -208,12 +212,10 @@ export async function updateAssignment(id: number, change: AssignmentChange) {
     ...(change.dueDay !== undefined && { dueAt: dueDateToIso(change.dueDay) }),
     version: change.version,
   }
-  const token = await requestToken()
   const { data } = await api.PATCH('/findings/{id}/assignment', {
     params: { path: { id } },
     body,
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no updated finding.')
   return data
@@ -223,12 +225,10 @@ export type StatusChange = { status: string; reason?: string; version: number }
 
 export async function updateStatus(id: number, change: StatusChange) {
   const reason = change.reason?.trim()
-  const token = await requestToken()
   const { data } = await api.PATCH('/findings/{id}/status', {
     params: { path: { id } },
     body: { status: change.status, ...(reason && { reason }), version: change.version },
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no updated finding.')
   return data
@@ -244,12 +244,10 @@ export type DetailsChange = {
 }
 
 export async function updateDetails(id: number, change: DetailsChange) {
-  const token = await requestToken()
   const { data } = await api.PATCH('/findings/{id}', {
     params: { path: { id } },
     body: change,
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no updated finding.')
   return data

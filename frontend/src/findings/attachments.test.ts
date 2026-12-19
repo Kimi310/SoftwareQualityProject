@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
+import { canUploadAttachment } from './findings'
 import {
-  canUploadAttachment, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments, maxAttachmentBytes,
+  downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments, maxAttachmentBytes,
   precheckAttachment, uploadAttachment, uploadErrorMessage,
 } from './attachments'
 
