@@ -25,7 +25,8 @@ function loadErrorMessage(failure: unknown) {
 
 /** AUDIT-02: the audit trail, for PMs and auditors. Reached only through RequireRole in the router. */
 export default function AuditTrailPage() {
-  const userId = useAuth().session.user?.id
+  const { session } = useAuth()
+  const role = session.user?.role
   const [searchParams, setSearchParams] = useSearchParams()
   const query = searchParams.toString()
   const { page, filters } = useMemo(() => {
@@ -38,10 +39,10 @@ export default function AuditTrailPage() {
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
 
-  // Reloads when the URL (page/filters) changes, on Retry (version) and when a different user signs in.
+  // Reloads when the URL (page/filters) changes, on Retry (version) and when the signed-in user or role changes.
   useEffect(() => {
     const controller = new AbortController()
-    loadAuditEvents(page, filters, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
+    loadAuditEvents(role, page, filters, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
       .then(items => {
         if (controller.signal.aborted) return
         setEvents(items)
@@ -54,7 +55,7 @@ export default function AuditTrailPage() {
         setLoading(false)
       })
     return () => controller.abort()
-  }, [page, filters, version, userId])
+  }, [page, filters, version, role, session.user?.id])
 
   function show(nextFilters: AuditFilters, nextPage = 1) {
     setSearchParams(auditFiltersToParams(nextFilters, nextPage))
@@ -72,7 +73,7 @@ export default function AuditTrailPage() {
       </div>
     </header>
 
-    <IntegrityCheck />
+    <IntegrityCheck role={role} />
 
     <section className="panel findings-register" aria-label="Audit events">
       <div className="register-heading">
@@ -234,7 +235,7 @@ function AuditFilterBar({ filters, disabled, onChange }: {
 }
 
 /** Runs only when asked: it reads the whole trail. The result is not kept between visits. */
-function IntegrityCheck() {
+function IntegrityCheck({ role }: { role: string | null | undefined }) {
   const [state, setState] = useState<
     { status: 'idle' } | { status: 'checking' } | { status: 'done'; report: AuditIntegrity } | { status: 'failed' }
   >({ status: 'idle' })
@@ -242,7 +243,7 @@ function IntegrityCheck() {
   async function verify() {
     setState({ status: 'checking' })
     try {
-      setState({ status: 'done', report: await verifyAuditTrail(AbortSignal.timeout(60000)) })
+      setState({ status: 'done', report: await verifyAuditTrail(role, AbortSignal.timeout(60000)) })
     } catch {
       setState({ status: 'failed' })
     }

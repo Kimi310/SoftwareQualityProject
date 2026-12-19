@@ -35,14 +35,21 @@ function validationErrors(failure: ApiError): ChangeErrors {
 
 export type AssignmentErrors = { assignee?: string; dueAt?: string; form?: string; conflict?: boolean }
 
-/** The same as changeErrors, with the two assignment fields picked out for the assignment form. */
+/**
+ * Turns a failed assignment save into messages for the assignee field, the due-date field or the form.
+ * Built on changeErrors, with assignment-specific wording for 403 and no "too much text" message for 413.
+ */
 export function saveErrors(failure: unknown): AssignmentErrors {
-  const { fields: { assignedtouserid, dueat, ...others }, form, conflict } = changeErrors(failure, 'assignment')
-  return {
-    assignee: assignedtouserid,
-    dueAt: dueat,
-    // A validation error for any other field has nowhere else to go, so it is shown on the form.
-    form: form ?? Object.values(others)[0],
-    conflict,
+  if (failure instanceof ApiError && failure.status === 403) return { form: 'You do not have permission to assign findings.' }
+  if (failure instanceof ApiError && failure.status === 413) return { form: 'Could not save the assignment. Please try again.' }
+
+  const { fields, form, conflict } = changeErrors(failure, 'assignment')
+  const errors: AssignmentErrors = { form, conflict }
+  for (const [key, message] of Object.entries(fields)) {
+    if (key.includes('assigned')) errors.assignee = message
+    else if (key.includes('due')) errors.dueAt = message
+    // Any other field has no input on this form, so its message is shown on the form.
+    else errors.form ??= message
   }
+  return errors
 }

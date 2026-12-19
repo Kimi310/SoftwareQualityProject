@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Service.Audit;
@@ -38,14 +39,20 @@ public sealed class AuditRepository(AppDbContext database) : IAuditRepository
             .ToList();
     }
 
-    // Details are read as the stored jsonb text, exactly what the database hashed. The token is applied by the
-    // caller's WithCancellation (AuditChain.VerifyAsync).
-    public IAsyncEnumerable<AuditChainRow> ReadChainAsync(CancellationToken cancellationToken) =>
-        database.FindingAuditEvents.AsNoTracking()
+    public async IAsyncEnumerable<AuditChainRow> ReadChainAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        // Details are read as the stored jsonb text, exactly what the database hashed.
+        var rows = database.FindingAuditEvents.AsNoTracking()
             .OrderBy(e => e.ChainSeq)
             .Select(e => new AuditChainRow(e.ChainSeq, e.PrevHash, e.RowHash!, e.FindingId, e.ActorType,
                 e.ActorUserId, e.ActorName, e.ActorRole, e.Action, e.Details, e.OccurredAt, e.TraceId))
             .AsAsyncEnumerable();
+
+        // Honours the token passed here, whether or not the caller also uses WithCancellation.
+        await foreach (var row in rows.WithCancellation(cancellationToken))
+            yield return row;
+    }
 
     private static JsonElement? ParseDetails(string? details)
     {

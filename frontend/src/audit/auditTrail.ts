@@ -1,5 +1,6 @@
 import { api } from '../api/client'
 import type { components } from '../api/schema'
+import { canReadAuditTrail } from './permissions'
 
 // Imported only by the lazily loaded AuditTrailPage, so other roles never download this module.
 
@@ -26,6 +27,18 @@ export function isAuditAction(value: string | null | undefined): value is AuditA
 
 /** Events per page; matches IAuditRepository.PageSize on the API. */
 export const auditPageSize = 50
+
+/** Refused in the browser, before any request: the user's role may not read the audit trail. */
+export class NotAllowedError extends Error {
+  constructor() {
+    super('Only PMs and auditors can read the audit trail.')
+    this.name = 'NotAllowedError'
+  }
+}
+
+function assertAllowed(role: string | null | undefined) {
+  if (!canReadAuditTrail(role)) throw new NotAllowedError()
+}
 
 /** The trail's filters as kept in the page URL. Days are yyyy-mm-dd in the user's time zone. */
 export type AuditFilters = {
@@ -68,7 +81,7 @@ export function auditFiltersFromParams(params: URLSearchParams): AuditFilters {
 export function auditFiltersToParams(filters: AuditFilters, page = 1) {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(filters))
-    if (value !== undefined) params.set(key, String(value))
+    if (value !== undefined && value !== '') params.set(key, String(value))
   if (page > 1) params.set('page', String(page))
   return params
 }
@@ -87,24 +100,29 @@ export function endOfDay(day: string) {
   return new Date(`${day}T23:59:59.999`).toISOString()
 }
 
-// Who may call these is decided by the router (RequireRole) and enforced by the API (ReadAuditTrail policy).
+// The router (RequireRole) and the API (ReadAuditTrail policy) also check the role; this check means no request is
+// even sent for other roles.
 
-export async function loadAuditEvents(page: number, filters: AuditFilters, signal?: AbortSignal) {
+export async function loadAuditEvents(
+  role: string | null | undefined, page: number, filters: AuditFilters, signal?: AbortSignal,
+) {
+  assertAllowed(role)
   // openapi-fetch leaves undefined values out of the query string.
   const query = {
     page,
     findingId: filters.finding,
     action: filters.action,
     actorUserId: filters.actor,
-    from: filters.from && startOfDay(filters.from),
-    to: filters.to && endOfDay(filters.to),
+    from: filters.from ? startOfDay(filters.from) : undefined,
+    to: filters.to ? endOfDay(filters.to) : undefined,
   }
   const { data } = await api.GET('/audit-events', { params: { query }, signal })
   if (!data) throw new Error('The API returned no audit events.')
   return data
 }
 
-export async function verifyAuditTrail(signal?: AbortSignal) {
+export async function verifyAuditTrail(role: string | null | undefined, signal?: AbortSignal) {
+  assertAllowed(role)
   const { data } = await api.GET('/audit-events/integrity', { signal })
   if (!data) throw new Error('The API returned no integrity report.')
   return data
