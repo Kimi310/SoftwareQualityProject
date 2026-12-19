@@ -9,7 +9,8 @@ export type CreateFinding = components['schemas']['CreateFindingRequest']
 export type FindingSummaryStats = components['schemas']['FindingSummaryStats']
 
 /** Mirrors FindingStatuses.All on the backend (and its database constraint). */
-export const findingStatuses = ['new', 'triaged', 'in progress', 'remediated', 'accepted risk'] as const
+export const openFindingStatuses = ['new', 'triaged', 'in progress'] as const
+export const findingStatuses = [...openFindingStatuses, 'remediated', 'accepted risk'] as const
 export const findingSeverities = ['critical', 'high', 'medium', 'low'] as const
 export const unassigned = 'unassigned'
 /** Mirrors the API's limit on text filters. */

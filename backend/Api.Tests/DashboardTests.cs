@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Api.Dto;
@@ -31,6 +32,7 @@ public sealed class DashboardTests
             mockRepo.Setup(r => r.GetSummaryStatsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new FindingSummaryStats(
                     new Dictionary<string, int> { { "critical", 2 }, { "high", 5 } },
+                    new Dictionary<string, int> { { "new", 3 }, { "triaged", 2 }, { "in progress", 2 } },
                     new Dictionary<string, int> { { "new", 3 }, { "triaged", 2 }, { "in progress", 2 }, { "remediated", 4 } },
                     11, 7, new SlaSummary(3, 1, 3, 75), new Dictionary<string, int> { { "high", 1 } },
                     [new OverdueFinding(9, "Old TLS", "high", new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc), null)]));
@@ -75,11 +77,15 @@ public sealed class DashboardTests
         using var response = await client.SendAsync(request);
         
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var stats = await response.Content.ReadFromJsonAsync<FindingSummaryStats>();
+        var json = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, json.GetProperty("overdueCount").GetInt32());
+        var stats = json.Deserialize<FindingSummaryStats>(JsonSerializerOptions.Web);
         Assert.NotNull(stats);
         Assert.Equal(11, stats.Total);
         Assert.Equal(7, stats.TotalOpen);
-        Assert.Equal(4, stats.ByStatus["remediated"]);
+        Assert.Equal(3, stats.ByStatus["new"]);
+        Assert.DoesNotContain("remediated", stats.ByStatus.Keys);
+        Assert.Equal(4, stats.AllByStatus["remediated"]);
         Assert.Equal(new SlaSummary(3, 1, 3, 75), stats.Sla);
         Assert.Equal(1, stats.OverdueBySeverity["high"]);
         var overdue = Assert.Single(stats.MostOverdue);

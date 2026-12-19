@@ -39,15 +39,20 @@ public sealed class FindingSlaTests(PostgresFixture postgres)
         Assert.Equal(2, after.Sla.Overdue - before.Sla.Overdue);
         Assert.Equal(2, after.Sla.OnTrack - before.Sla.OnTrack);
         Assert.Equal(1, after.Sla.NoDueDate - before.Sla.NoDueDate);
-        Assert.Equal(2, Count(after.ByStatus, FindingStatuses.Remediated) - Count(before.ByStatus, FindingStatuses.Remediated));
-        Assert.Equal(1, Count(after.ByStatus, FindingStatuses.AcceptedRisk) - Count(before.ByStatus, FindingStatuses.AcceptedRisk));
+        Assert.Equal(3, Count(after.ByStatus, FindingStatuses.New) - Count(before.ByStatus, FindingStatuses.New));
+        Assert.DoesNotContain(FindingStatuses.Remediated, after.ByStatus.Keys);
+        Assert.DoesNotContain(FindingStatuses.AcceptedRisk, after.ByStatus.Keys);
+        Assert.Equal(2, Count(after.AllByStatus, FindingStatuses.Remediated) - Count(before.AllByStatus, FindingStatuses.Remediated));
+        Assert.Equal(1, Count(after.AllByStatus, FindingStatuses.AcceptedRisk) - Count(before.AllByStatus, FindingStatuses.AcceptedRisk));
         Assert.Equal(1, Count(after.OverdueBySeverity, "critical") - Count(before.OverdueBySeverity, "critical"));
         Assert.Equal(1, Count(after.BySeverity, "critical") - Count(before.BySeverity, "critical"));
 
         // The parts always add up to the totals, whatever else is in the database.
         foreach (var stats in new[] { before, after })
         {
-            Assert.Equal(stats.Total, stats.ByStatus.Values.Sum());
+            Assert.Equal(stats.Total, stats.AllByStatus.Values.Sum());
+            Assert.Equal(stats.TotalOpen, stats.ByStatus.Values.Sum());
+            Assert.Equal(stats.Sla.Overdue, stats.OverdueCount);
             Assert.Equal(stats.TotalOpen, stats.BySeverity.Values.Sum());
             Assert.Equal(stats.TotalOpen, stats.Sla.OnTrack + stats.Sla.Overdue + stats.Sla.NoDueDate);
             Assert.Equal(stats.Sla.Overdue, stats.OverdueBySeverity.Values.Sum());

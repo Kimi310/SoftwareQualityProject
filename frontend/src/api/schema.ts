@@ -383,6 +383,9 @@ export interface components {
             byStatus?: {
                 [key: string]: number;
             } | null;
+            allByStatus?: {
+                [key: string]: number;
+            } | null;
             /** Format: int32 */
             total?: number;
             /** Format: int32 */
@@ -392,6 +395,8 @@ export interface components {
                 [key: string]: number;
             } | null;
             mostOverdue?: components["schemas"]["OverdueFinding"][] | null;
+            /** Format: int32 */
+            readonly overdueCount?: number;
         };
         OverdueFinding: {
             /** Format: int32 */

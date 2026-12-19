@@ -16,8 +16,7 @@ public enum SlaState
 public static class FindingRules
 {
     /// <summary>
-    /// The one SLA rule. The findings list, a finding's detail and the dashboard all use it (and
-    /// FindingRepository's SQL filter mirrors it), so they always agree on what is overdue.
+    /// The list and detail use this rule. FindingRepository mirrors it in the SQL filter and dashboard counts.
     /// </summary>
     public static SlaState GetSlaState(DateTime? dueAt, string status, DateTime nowUtc) =>
         FindingStatuses.IsClosed(status) ? SlaState.Closed

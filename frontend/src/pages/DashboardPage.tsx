@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon'
 import { useAuth } from '../auth/context'
 import {
   canViewFindings, daysOverdue, findingReference, findingSeverities, findingStatuses, isoToDay, loadDashboardSummary,
-  type FindingSummaryStats,
+  openFindingStatuses, type FindingSummaryStats,
 } from '../findings/findings'
 import './DashboardPage.css'
 
@@ -165,12 +165,19 @@ export function DashboardView({ summary, now = new Date() }: { summary: FindingS
       })}
     </div>
 
+    <h2 className="dashboard-subheading">Open findings by status <span>({summary.totalOpen ?? 0} open)</span></h2>
+    <StatusCards statuses={openFindingStatuses} counts={summary.byStatus} />
+
     <h2 className="dashboard-subheading">All findings by status <span>({summary.total ?? 0} in total)</span></h2>
-    <div className="dashboard-summary">
-      {findingStatuses.map(status => <article key={status} className="summary-card">
-        <p className="summary-value">{summary.byStatus?.[status] ?? 0}</p>
-        <p className="summary-label">{capitalize(status)}</p>
-      </article>)}
-    </div>
+    <StatusCards statuses={findingStatuses} counts={summary.allByStatus} />
   </>
+}
+
+function StatusCards({ statuses, counts }: { statuses: readonly string[]; counts: FindingSummaryStats['byStatus'] }) {
+  return <div className="dashboard-summary">
+    {statuses.map(status => <article key={status} className="summary-card">
+      <p className="summary-value">{counts?.[status] ?? 0}</p>
+      <p className="summary-label">{capitalize(status)}</p>
+    </article>)}
+  </div>
 }

@@ -8,7 +8,8 @@ const now = new Date('2027-01-10T09:00:00Z')
 
 const summary: FindingSummaryStats = {
   bySeverity: { critical: 2, high: 3, medium: 1, low: 1 },
-  byStatus: { new: 3, triaged: 2, 'in progress': 2, remediated: 4, 'accepted risk': 1 },
+  byStatus: { new: 3, triaged: 2, 'in progress': 2 },
+  allByStatus: { new: 3, triaged: 2, 'in progress': 2, remediated: 4, 'accepted risk': 1 },
   total: 12,
   totalOpen: 7,
   sla: { onTrack: 3, overdue: 2, noDueDate: 2, compliancePercent: 60 },
@@ -53,11 +54,10 @@ describe('the dashboard', () => {
     expect(markup).not.toContain('<b>Old TLS</b>')
   })
 
-  it('shows real counts for every status, adding up to the total', () => {
+  it('separates open status counts from the breakdown including closed findings', () => {
     const page = text(render(summary))
-    expect(page).toContain('All findings by status (12 in total)')
-    expect(page).toMatch(/4 Remediated/)
-    expect(page).toMatch(/1 Accepted risk/)
+    expect(page).toContain('Open findings by status (7 open) 3 New 2 Triaged 2 In progress All findings by status')
+    expect(page).toContain('All findings by status (12 in total) 3 New 2 Triaged 2 In progress 4 Remediated 1 Accepted risk')
     expect(page).toContain('Open findings by severity (7 open)')
     expect(page).toMatch(/2 Critical 1 overdue/)
   })

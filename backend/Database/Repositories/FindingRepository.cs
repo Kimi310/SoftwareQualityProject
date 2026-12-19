@@ -339,19 +339,17 @@ public sealed class FindingRepository(
         await using var snapshot = await database.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.RepeatableRead, cancellationToken);
 
-        // Every finding, closed ones too, sorted into its SLA state by the same rule the list and detail use.
-        var findings = (await database.Findings.AsNoTracking()
-                .Select(f => new { f.Severity, f.Status, f.DueAt })
-                .ToListAsync(cancellationToken))
-            .Select(f => new
+        // PostgreSQL returns one row per status/severity pair, regardless of the number of findings.
+        var groups = await database.Findings.AsNoTracking()
+            .GroupBy(f => new { f.Status, f.Severity })
+            .Select(g => new
             {
-                Severity = f.Severity.ToLowerInvariant(), f.Status,
-                State = FindingRules.GetSlaState(f.DueAt, f.Status, now)
+                g.Key.Status, g.Key.Severity,
+                Total = g.Count(),
+                Overdue = g.Count(f => f.DueAt < now),
+                NoDueDate = g.Count(f => f.DueAt == null)
             })
-            .ToList();
-        var open = findings.Where(f => f.State != SlaState.Closed).ToList();
-        var onTrack = open.Count(f => f.State == SlaState.OnTrack);
-        var overdue = open.Where(f => f.State == SlaState.Overdue).ToList();
+            .ToListAsync(cancellationToken);
 
         var mostOverdue = await database.Findings.AsNoTracking()
             .Where(OverdueAt(now))
@@ -362,19 +360,25 @@ public sealed class FindingRepository(
             .ToListAsync(cancellationToken);
         await snapshot.CommitAsync(cancellationToken);
 
+        var open = groups.Where(g => !FindingStatuses.IsClosed(g.Status)).ToList();
+        var totalOpen = open.Sum(g => g.Total);
+        var overdue = open.Sum(g => g.Overdue);
+        var noDueDate = open.Sum(g => g.NoDueDate);
+        var onTrack = totalOpen - overdue - noDueDate;
+
         return new FindingSummaryStats(
-            BySeverity: CountBy(open, f => f.Severity),
-            ByStatus: CountBy(findings, f => f.Status),
-            Total: findings.Count,
-            TotalOpen: open.Count,
-            Sla: new SlaSummary(onTrack, overdue.Count, open.Count(f => f.State == SlaState.NoDueDate),
-                FindingRules.CompliancePercent(onTrack, overdue.Count)),
-            OverdueBySeverity: CountBy(overdue, f => f.Severity),
+            BySeverity: SumBy(open, g => g.Severity.ToLowerInvariant(), g => g.Total),
+            ByStatus: SumBy(open, g => g.Status, g => g.Total),
+            AllByStatus: SumBy(groups, g => g.Status, g => g.Total),
+            Total: groups.Sum(g => g.Total),
+            TotalOpen: totalOpen,
+            Sla: new SlaSummary(onTrack, overdue, noDueDate, FindingRules.CompliancePercent(onTrack, overdue)),
+            OverdueBySeverity: SumBy(open.Where(g => g.Overdue > 0), g => g.Severity.ToLowerInvariant(), g => g.Overdue),
             MostOverdue: mostOverdue);
     }
 
-    private static Dictionary<string, int> CountBy<T>(IEnumerable<T> items, Func<T, string> key) =>
-        items.GroupBy(key).ToDictionary(group => group.Key, group => group.Count());
+    private static Dictionary<string, int> SumBy<T>(IEnumerable<T> items, Func<T, string> key, Func<T, int> count) =>
+        items.GroupBy(key).ToDictionary(group => group.Key, group => group.Sum(count));
 
     /// <summary>
     /// Checks the assignee while holding a share lock on their user row until the transaction ends, so a
