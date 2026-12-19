@@ -13,6 +13,9 @@ public static class ApplicationRoles
     public const string Auditor = "auditor";
     public const string Pending = "pending";
 
+    /// <summary>Roles a finding may be assigned to (owners who can work on it). Auditors are read-only.</summary>
+    public static readonly string[] Assignable = [Analyst, Developer, Pm];
+
     public static bool IsRecognized(string role) =>
         role is Analyst or Developer or Pm or Auditor;
 

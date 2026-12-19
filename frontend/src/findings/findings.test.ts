@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
-import { canCreateFinding, canViewFindings, createFinding, loadFindings, loadDashboardSummary } from './findings'
+import {
+  canAssignFinding, canCreateFinding, canViewFindings, createFinding, dueDateToIso, earliestDueDay, getFinding,
+  isoToDay, loadAssignableUsers, loadDashboardSummary, loadFindings, updateAssignment, visibleFindings,
+} from './findings'
 import { validateReport } from '../reporting/submission'
 
 vi.mock('../api/client', async importOriginal => {
   const original = await importOriginal<typeof import('../api/client')>()
-  return { ...original, api: { GET: vi.fn(), POST: vi.fn() } }
+  return { ...original, api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() } }
 })
 
 const finding = {
@@ -102,5 +105,94 @@ describe('dashboard summary', () => {
   it('throws when API call fails', async () => {
     vi.mocked(api.GET).mockRejectedValue(new ApiError(403))
     await expect(loadDashboardSummary()).rejects.toHaveProperty('status', 403)
+  })
+})
+
+describe('assignment permissions and helpers', () => {
+  it.each([
+    ['analyst', true], ['pm', true], ['developer', false], ['auditor', false], ['pending', false], [undefined, false],
+  ] as const)('lets only analysts and PMs assign (%s)', (role, expected) => {
+    expect(canAssignFinding(role)).toBe(expected)
+  })
+
+  it('hides closed findings when only open ones are wanted', () => {
+    const findings = ['new', 'triaged', 'in progress', 'remediated', 'accepted risk'].map(status => ({ status }))
+    expect(visibleFindings(findings, false)).toHaveLength(5)
+    expect(visibleFindings(findings, true).map(finding => finding.status)).toEqual(['new', 'triaged', 'in progress'])
+  })
+
+  it('sends a due day as the end of that local day, in UTC', () => {
+    expect(dueDateToIso('2027-02-01')).toBe(new Date(2027, 1, 1, 23, 59, 59).toISOString())
+    expect(dueDateToIso('2027-02-01')).toMatch(/Z$/)
+    expect(isoToDay(dueDateToIso('2027-02-01'))).toBe('2027-02-01')
+    expect(() => dueDateToIso('01/02/2027')).toThrow()
+  })
+
+  it('shows no day for a missing due date', () => {
+    expect(isoToDay(null)).toBe('')
+    expect(isoToDay(undefined)).toBe('')
+  })
+
+  it('never offers a due day before today or before discovery', () => {
+    const today = new Date(2027, 0, 10, 12)
+    expect(earliestDueDay('2027-01-01', today)).toBe('2027-01-10')
+    expect(earliestDueDay('2027-03-01', today)).toBe('2027-03-01')
+    expect(earliestDueDay(undefined, today)).toBe('2027-01-10')
+  })
+})
+
+describe('assignment requests', () => {
+  const detail = { ...summary, version: 41, assignedToUserId: 7, assignedToName: 'Dana', isOverdue: false }
+
+  it('loads one finding by id', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: detail, response: new Response() })
+    expect(await getFinding(1)).toEqual(detail)
+    expect(api.GET).toHaveBeenCalledWith('/findings/{id}', { params: { path: { id: 1 } }, signal: undefined })
+  })
+
+  it('loads the assignable users', async () => {
+    const users = [{ id: 7, displayName: 'Dana', role: 'developer' }]
+    vi.mocked(api.GET).mockResolvedValue({ data: users, response: new Response() })
+    expect(await loadAssignableUsers()).toEqual(users)
+    expect(api.GET).toHaveBeenCalledWith('/users/assignable', { signal: undefined })
+  })
+
+  it('surfaces a missing finding', async () => {
+    vi.mocked(api.GET).mockRejectedValue(new ApiError(404))
+    await expect(getFinding(99)).rejects.toHaveProperty('status', 404)
+  })
+
+  it('obtains a CSRF token, then sends only the changed fields with the version', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockResolvedValue({ data: detail, response: new Response() })
+    expect(await updateAssignment(1, { assignedToUserId: 7, version: 41 })).toEqual(detail)
+    expect(api.PATCH).toHaveBeenCalledWith('/findings/{id}/assignment', {
+      params: { path: { id: 1 } }, body: { assignedToUserId: 7, version: 41 },
+      headers: { 'X-CSRF-TOKEN': 'csrf' }, signal: expect.any(AbortSignal),
+    })
+    expect(vi.mocked(api.GET).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(api.PATCH).mock.invocationCallOrder[0])
+  })
+
+  it('sends a changed due day as a UTC timestamp', async () => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockResolvedValue({ data: detail, response: new Response() })
+    await updateAssignment(1, { dueDay: '2027-02-01', version: 41 })
+    expect(vi.mocked(api.PATCH).mock.calls[0][1]).toMatchObject({
+      body: { dueAt: dueDateToIso('2027-02-01'), version: 41 },
+    })
+    expect(vi.mocked(api.PATCH).mock.calls[0][1]?.body).not.toHaveProperty('assignedToUserId')
+  })
+
+  it('does not send the change when CSRF acquisition fails', async () => {
+    vi.mocked(api.GET).mockRejectedValue(new ApiError(401))
+    await expect(updateAssignment(1, { assignedToUserId: 7, version: 41 })).rejects.toHaveProperty('status', 401)
+    expect(api.PATCH).not.toHaveBeenCalled()
+  })
+
+  it.each([400, 403, 404, 409])('surfaces assignment failures (%s)', async status => {
+    vi.mocked(api.GET).mockResolvedValue({ data: { requestToken: 'csrf' }, response: new Response() })
+    vi.mocked(api.PATCH).mockRejectedValue(new ApiError(status))
+    await expect(updateAssignment(1, { assignedToUserId: 7, version: 41 })).rejects.toHaveProperty('status', status)
   })
 })

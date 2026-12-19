@@ -19,4 +19,9 @@ public sealed class TestUserRepository : IUserRepository
             (_, existing) => existing with { DisplayName = displayName, Role = role, IsActive = Active });
         return Task.FromResult(user);
     }
+
+    public List<AssignableUser> Assignable { get; } = [];
+
+    public Task<IReadOnlyList<AssignableUser>> ListAssignableAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<AssignableUser>>(Assignable);
 }

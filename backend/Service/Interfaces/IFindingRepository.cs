@@ -5,9 +5,18 @@ namespace Service.Interfaces;
 public interface IFindingRepository
 {
     Task<FindingSummary> CreateAsync(
-        FindingDetails finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken);
+        NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken);
 
     Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken);
+
+    Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Changes owner and/or due date in one transaction: the assignee is re-checked (active, assignable role)
+    /// under a row lock, the finding version must match, and one audit event is written per changed field.
+    /// </summary>
+    Task<FindingAssignmentResult> UpdateAssignmentAsync(
+        int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken);
 }

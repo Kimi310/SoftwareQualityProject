@@ -1,0 +1,36 @@
+.back-link { display: inline-block; margin-bottom: 20px; font-size: 13px; font-weight: 600; }
+.finding-detail-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+
+.finding-detail-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
+.finding-detail-body, .finding-ownership { padding: 26px 28px; }
+.finding-detail-grid h2 { font-size: 14px; letter-spacing: 0; margin: 0 0 14px; }
+
+.finding-facts { display: grid; gap: 14px; margin: 0 0 26px; }
+.finding-facts div { display: grid; gap: 2px; }
+.finding-facts dt { color: var(--muted); font-size: 12px; font-weight: 600; }
+.finding-facts dd { margin: 0; color: var(--text-h); font-size: 14px; overflow-wrap: anywhere; }
+.finding-ownership .finding-facts { margin-bottom: 0; }
+.capitalize { text-transform: capitalize; }
+.finding-description { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+
+.assignment-form { display: grid; gap: 6px; }
+.assignment-form label { font-size: 12px; font-weight: 600; color: var(--text-h); margin-top: 10px; }
+.assignment-form label:first-child { margin-top: 0; }
+.assignment-form select, .assignment-form input {
+  padding: 9px 11px;
+  border: 1px solid #b8b8b8;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-h);
+  font: 14px/1.4 var(--sans);
+}
+.assignment-form [aria-invalid="true"] { border-color: var(--danger); }
+.assignment-form .field-error { margin: 0; color: var(--danger); font-size: 12px; }
+.assignment-form .field-hint { margin: 0; color: var(--muted); font-size: 12px; }
+.assignment-form .notice { margin: 12px 0 0; }
+.assignment-form > button { margin-top: 18px; justify-self: start; }
+
+@media (max-width: 800px) {
+  .finding-detail-grid { grid-template-columns: 1fr; }
+  .finding-detail-body, .finding-ownership { padding: 22px 20px; }
+}

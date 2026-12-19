@@ -4,6 +4,7 @@ using Database.Entities;
 using Microsoft.EntityFrameworkCore;
 using DotNetEnv;
 using Npgsql;
+using Service.Rules;
 
 
 namespace Database;
@@ -67,9 +68,11 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("findings_pkey");
 
-            entity.ToTable("findings");
+            entity.ToTable("findings", table => table.HasCheckConstraint("findings_status_check",
+                $"status IN ({string.Join(", ", FindingStatuses.All.Select(status => $"'{status}'"))})"));
 
             entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Version).IsRowVersion();
             entity.Property(e => e.AssetId).HasColumnName("asset_id");
             entity.Property(e => e.AssignedToUserId).HasColumnName("assigned_to_user_id");
             entity.Property(e => e.CreatedAt)
@@ -83,7 +86,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.Severity).HasColumnName("severity");
             entity.Property(e => e.Source).HasColumnName("source");
             entity.Property(e => e.Status)
-                .HasDefaultValueSql("'new'::text")
+                .HasDefaultValueSql($"'{FindingStatuses.New}'::text")
                 .HasColumnName("status");
             entity.Property(e => e.Title).HasColumnName("title");
             entity.Property(e => e.UpdatedAt)

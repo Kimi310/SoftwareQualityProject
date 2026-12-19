@@ -40,7 +40,7 @@ public sealed class FindingTests
         }
 
         var created = Assert.Single(repository.Created);
-        Assert.Equal(new FindingDetails("Example", "Description", "Website", "high"), created.Details);
+        Assert.Equal(new NewFinding("Example", "Description", "Website", "high"), created.Details);
         Assert.Equal(1, created.UserId);
         Assert.Null(created.Email);
         var summary = await response.Content.ReadFromJsonAsync<FindingSummary>();
@@ -165,6 +165,140 @@ public sealed class FindingTests
         Assert.Empty(await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("analyst", 200)]
+    [InlineData("pm", 200)]
+    [InlineData("developer", 403)]
+    [InlineData("auditor", 403)]
+    [InlineData("pending", 403)]
+    [InlineData(null, 401)]
+    public async Task OnlyAnalystsAndPmsCanAssign(string? role, int expectedStatus)
+    {
+        var repository = new RecordingRepository { Detail = Detail() };
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = await Assignment(application, client, role,
+            new { assignedToUserId = 7, dueAt = "2027-01-15T12:00:00+02:00", version = 41 });
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+
+        if (expectedStatus != 200)
+        {
+            Assert.Empty(repository.AssignmentUpdates);
+            return;
+        }
+
+        var (id, update, actor) = Assert.Single(repository.AssignmentUpdates);
+        Assert.Equal(5, id);
+        Assert.Equal(1, actor);
+        Assert.Equal(7, update.AssignedToUserId);
+        Assert.Equal(new DateTimeOffset(2027, 1, 15, 10, 0, 0, TimeSpan.Zero), update.DueAt);
+        Assert.Equal(41u, update.ExpectedVersion);
+        var detail = await response.Content.ReadFromJsonAsync<FindingDetail>();
+        Assert.Equal(7, detail!.AssignedToUserId);
+        Assert.Equal(42u, detail.Version);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.DoesNotContain("reporterEmail", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("""{"version":1}""", "AssignedToUserId")]
+    [InlineData("""{"assignedToUserId":null,"dueAt":null,"version":1}""", "AssignedToUserId")]
+    [InlineData("""{"assignedToUserId":3}""", "Version")]
+    [InlineData("""{"assignedToUserId":0,"version":1}""", "AssignedToUserId")]
+    [InlineData("""{"dueAt":"2027-01-15T12:00:00","version":1}""", "dueAt")]
+    [InlineData("""{"dueAt":"2027-01-15","version":1}""", "dueAt")]
+    public async Task InvalidAssignmentsAreRejected(string json, string field)
+    {
+        var repository = new RecordingRepository { Detail = Detail() };
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = await Assignment(application, client, "analyst", new { });
+        request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Contains(problem!.Errors.Keys, key => key.Contains(field, StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(repository.AssignmentUpdates);
+    }
+
+    [Theory]
+    [InlineData(FindingAssignmentOutcome.InvalidAssignee, 400)]
+    [InlineData(FindingAssignmentOutcome.InvalidDueDate, 400)]
+    [InlineData(FindingAssignmentOutcome.Conflict, 409)]
+    [InlineData(FindingAssignmentOutcome.NotFound, 404)]
+    public async Task RepositoryOutcomesMapToStatusCodes(FindingAssignmentOutcome outcome, int expectedStatus)
+    {
+        var repository = new RecordingRepository { Detail = Detail(), AssignmentOutcome = outcome };
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = await Assignment(application, client, "pm",
+            new { assignedToUserId = 9, version = 41 });
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        Assert.Single(repository.AssignmentUpdates);
+    }
+
+    [Fact]
+    public async Task AssignmentRequiresCsrfProtection()
+    {
+        var repository = new RecordingRepository { Detail = Detail() };
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = new HttpRequestMessage(HttpMethod.Patch, "/findings/5/assignment")
+        {
+            Content = JsonContent.Create(new { assignedToUserId = 7, version = 41 })
+        };
+        request.Headers.Add("Cookie", SessionCookie(application, "analyst"));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(repository.AssignmentUpdates);
+    }
+
+    [Theory]
+    [InlineData(5, 200)]
+    [InlineData(6, 404)]
+    public async Task DetailIsReturnedWithoutReporterEmail(int id, int expectedStatus)
+    {
+        var repository = new RecordingRepository { Detail = Detail() };
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/findings/{id}");
+        request.Headers.Add("Cookie", SessionCookie(application, "developer"));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        Assert.DoesNotContain("reporterEmail", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("analyst", 200)]
+    [InlineData("pm", 200)]
+    [InlineData("developer", 403)]
+    [InlineData("auditor", 403)]
+    public async Task AssignableUsersAreListedForAssigners(string role, int expectedStatus)
+    {
+        var users = new TestUserRepository();
+        users.Assignable.Add(new AssignableUser(3, "Dana Developer", "developer"));
+        using var application = Application(new RecordingRepository(), users: users);
+        using var client = Client(application);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/users/assignable");
+        request.Headers.Add("Cookie", SessionCookie(application, role));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        if (expectedStatus == 200)
+            Assert.Equal(users.Assignable, await response.Content.ReadFromJsonAsync<AssignableUser[]>());
+    }
+
+    private static FindingDetail Detail() =>
+        new(5, "Example", "Description", "Website", "high", new DateOnly(2026, 12, 1), "new", "internal",
+            AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false,
+            CreatedAt: new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc),
+            UpdatedAt: new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), Version: 41);
+
+    private static Task<HttpRequestMessage> Assignment(
+        WebApplicationFactory<Program> application, HttpClient client, string? role, object body) =>
+        Submission(application, client, role, body, HttpMethod.Patch, "/findings/5/assignment");
+
     private static Dictionary<string, object> ValidFinding() => new()
     {
         ["title"] = "  Example  ", ["description"] = "  Description  ",
@@ -173,11 +307,13 @@ public sealed class FindingTests
         ["reporterEmail"] = "ignored@example.invalid", ["discoveryDate"] = "1900-01-01"
     };
 
-    private static WebApplicationFactory<Program> Application(RecordingRepository repository, bool active = true) =>
+    private static WebApplicationFactory<Program> Application(
+        RecordingRepository repository, bool active = true, TestUserRepository? users = null) =>
         new AuthenticationApplication().WithWebHostBuilder(builder => builder.ConfigureServices(services =>
         {
             services.Replace(ServiceDescriptor.Singleton<IFindingRepository>(repository));
-            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(new TestUserRepository { Active = active }));
+            services.Replace(ServiceDescriptor.Singleton<IUserRepository>(
+                users ?? new TestUserRepository { Active = active }));
         }));
 
     private static HttpClient Client(WebApplicationFactory<Program> application) =>
@@ -200,9 +336,10 @@ public sealed class FindingTests
     }
 
     private static async Task<HttpRequestMessage> Submission(
-        WebApplicationFactory<Program> application, HttpClient client, string? role, object body)
+        WebApplicationFactory<Program> application, HttpClient client, string? role, object body,
+        HttpMethod? method = null, string path = "/findings")
     {
-        var request = new HttpRequestMessage(HttpMethod.Post, "/findings") { Content = JsonContent.Create(body) };
+        var request = new HttpRequestMessage(method ?? HttpMethod.Post, path) { Content = JsonContent.Create(body) };
         if (role is null) return request;
         var cookie = SessionCookie(application, role);
         using var csrfRequest = new HttpRequestMessage(HttpMethod.Get, "/auth/csrf");
@@ -219,17 +356,18 @@ public sealed class FindingTests
 
     private sealed class RecordingRepository : IFindingRepository
     {
-        public List<(FindingDetails Details, int? UserId, string? Email)> Created { get; } = [];
+        public List<(NewFinding Details, int? UserId, string? Email)> Created { get; } = [];
         private readonly List<FindingSummary> _summaries = [];
         public int? LastPage { get; private set; }
 
         public Task<FindingSummary> CreateAsync(
-            FindingDetails finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+            NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
         {
             Created.Add((finding, reportedByUserId, reporterEmail));
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
-                reportedByUserId.HasValue ? "internal" : "external");
+                reportedByUserId.HasValue ? "internal" : "external",
+                AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
         }
@@ -243,5 +381,32 @@ public sealed class FindingTests
         public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new FindingSummaryStats(
                 new Dictionary<string, int>(), new Dictionary<string, int>(), 0, 0));
+
+        public FindingDetail? Detail { get; set; }
+        public FindingAssignmentOutcome AssignmentOutcome { get; set; } = FindingAssignmentOutcome.Updated;
+        public List<(int Id, FindingAssignmentUpdate Update, int ActorUserId)> AssignmentUpdates { get; } = [];
+
+        public Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken) =>
+            Task.FromResult(Detail?.Id == id ? Detail : null);
+
+        public Task<FindingAssignmentResult> UpdateAssignmentAsync(
+            int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken)
+        {
+            AssignmentUpdates.Add((id, update, actorUserId));
+            if (Detail is null || Detail.Id != id) return Task.FromResult(FindingAssignmentResult.NotFound);
+            return Task.FromResult(AssignmentOutcome switch
+            {
+                FindingAssignmentOutcome.Updated => FindingAssignmentResult.Updated(Detail with
+                {
+                    AssignedToUserId = update.AssignedToUserId ?? Detail.AssignedToUserId,
+                    DueAt = update.DueAt?.UtcDateTime ?? Detail.DueAt,
+                    Version = Detail.Version + 1
+                }),
+                FindingAssignmentOutcome.InvalidAssignee => FindingAssignmentResult.InvalidAssignee,
+                FindingAssignmentOutcome.InvalidDueDate => FindingAssignmentResult.InvalidDueDate,
+                FindingAssignmentOutcome.Conflict => FindingAssignmentResult.Conflict,
+                _ => FindingAssignmentResult.NotFound
+            });
+        }
     }
 }

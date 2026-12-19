@@ -164,17 +164,18 @@ public sealed class DashboardTests
 
     private sealed class RecordingRepository : IFindingRepository
     {
-        public List<(FindingDetails Details, int? UserId, string? Email)> Created { get; } = [];
+        public List<(NewFinding Details, int? UserId, string? Email)> Created { get; } = [];
         private readonly List<FindingSummary> _summaries = [];
         public int? LastPage { get; private set; }
 
         public Task<FindingSummary> CreateAsync(
-            FindingDetails finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+            NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
         {
             Created.Add((finding, reportedByUserId, reporterEmail));
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
-                reportedByUserId.HasValue ? "internal" : "external");
+                reportedByUserId.HasValue ? "internal" : "external",
+                AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
         }
@@ -188,5 +189,12 @@ public sealed class DashboardTests
         public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new FindingSummaryStats(
                 new Dictionary<string, int>(), new Dictionary<string, int>(), 0, 0));
+
+        public Task<FindingDetail?> GetAsync(int id, CancellationToken cancellationToken) =>
+            Task.FromResult<FindingDetail?>(null);
+
+        public Task<FindingAssignmentResult> UpdateAssignmentAsync(
+            int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken) =>
+            Task.FromResult(FindingAssignmentResult.NotFound);
     }
 }

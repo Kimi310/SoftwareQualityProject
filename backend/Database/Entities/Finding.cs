@@ -33,6 +33,9 @@ public partial class Finding
 
     public DateTime? UpdatedAt { get; set; }
 
+    /// <summary>PostgreSQL's xmin system column, used as an optimistic concurrency token.</summary>
+    public uint Version { get; set; }
+
     public virtual Asset Asset { get; set; } = null!;
 
     public virtual User? AssignedToUser { get; set; }

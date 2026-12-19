@@ -103,6 +103,7 @@
 .badge-low { color: #36586e; background: #edf3f7; border-color: #c4d3df; }
 .badge-status { color: #505050; background: #f3f3f3; border-color: #d6d6d6; }
 .badge-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.badge-overdue { color: #a51d27; background: #fdecef; border-color: #e9bdc4; font-weight: 600; }
 
 .dashboard-intro { margin-bottom: 28px; padding: 36px; border-top: 3px solid var(--brand); }
 .dashboard-intro p { max-width: 600px; }
