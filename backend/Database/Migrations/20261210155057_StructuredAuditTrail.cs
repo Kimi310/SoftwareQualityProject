@@ -32,26 +32,34 @@ namespace Database.Migrations
                     actor_role = (SELECT u.role FROM users u WHERE u.id = e.actor_user_id),
                     occurred_at = COALESCE(e.occurred_at, CURRENT_TIMESTAMP);
 
-                -- 3. details: free-form text {oldValue, newValue} becomes typed jsonb in the AuditDetails shape.
+                -- 3. Keep free-form notes as JSON strings. Down also leaves structured JSON in the text column.
                 ALTER TABLE finding_audit_events ALTER COLUMN details TYPE jsonb USING
-                    CASE
-                        WHEN details IS NULL THEN NULL
-                        WHEN action = 'assignee_changed' THEN jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
-                            'field', 'assignedToUserId',
-                            'from', details::jsonb ->> 'oldValue',
-                            'to', details::jsonb ->> 'newValue')))
-                        WHEN action = 'due_date_changed' THEN jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
-                            'field', 'dueAt',
-                            'from', details::jsonb ->> 'oldValue',
-                            'to', details::jsonb ->> 'newValue')))
-                        WHEN action = 'attachment_added' THEN jsonb_build_object('attachment', jsonb_build_object(
-                            'fileName', details::jsonb -> 'newValue' ->> 'FileName',
-                            'sizeBytes', (details::jsonb -> 'newValue' ->> 'SizeBytes')::bigint,
-                            'sha256', details::jsonb -> 'newValue' ->> 'Sha256'))
-                        ELSE details::jsonb
-                    END;
-                -- jsonb_build_object drops nothing, so strip the JSON nulls the old format had (e.g. "from": null).
-                UPDATE finding_audit_events SET details = jsonb_strip_nulls(details) WHERE details IS NOT NULL;
+                    CASE WHEN pg_input_is_valid(details, 'jsonb') THEN details::jsonb ELSE to_jsonb(details) END;
+
+                -- Only rewrite the exact legacy envelopes. Other payloads (including explicit nulls) are historical data.
+                UPDATE finding_audit_events
+                SET details = jsonb_strip_nulls(jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
+                    'field', CASE action WHEN 'assignee_changed' THEN 'assignedToUserId' ELSE 'dueAt' END,
+                    'from', details ->> 'oldValue',
+                    'to', details ->> 'newValue'))))
+                WHERE action IN ('assignee_changed', 'due_date_changed')
+                  AND details = jsonb_build_object('oldValue', details -> 'oldValue', 'newValue', details -> 'newValue')
+                  AND jsonb_typeof(details -> 'oldValue') IN ('null', 'number', 'string')
+                  AND jsonb_typeof(details -> 'newValue') IN ('null', 'number', 'string');
+
+                UPDATE finding_audit_events
+                SET details = jsonb_build_object('attachment', jsonb_build_object(
+                    'fileName', details #> '{newValue,FileName}',
+                    'sizeBytes', details #> '{newValue,SizeBytes}',
+                    'sha256', details #> '{newValue,Sha256}'))
+                WHERE action = 'attachment_added'
+                  AND details = jsonb_build_object('oldValue', NULL, 'newValue', jsonb_build_object(
+                      'FileName', details #> '{newValue,FileName}',
+                      'SizeBytes', details #> '{newValue,SizeBytes}',
+                      'Sha256', details #> '{newValue,Sha256}'))
+                  AND jsonb_typeof(details #> '{newValue,FileName}') = 'string'
+                  AND jsonb_typeof(details #> '{newValue,SizeBytes}') = 'number'
+                  AND jsonb_typeof(details #> '{newValue,Sha256}') = 'string';
 
                 ALTER TABLE finding_audit_events
                     ALTER COLUMN actor_type SET NOT NULL,
@@ -235,7 +243,9 @@ namespace Database.Migrations
                     DROP CONSTRAINT finding_audit_events_actor_type_check,
                     DROP CONSTRAINT finding_audit_events_action_check,
                     ALTER COLUMN occurred_at DROP NOT NULL,
-                    ALTER COLUMN details TYPE text USING details::text,
+                    ALTER COLUMN details TYPE text USING
+                        CASE WHEN jsonb_typeof(details) = 'string' AND NOT pg_input_is_valid(details #>> '{}', 'jsonb')
+                             THEN details #>> '{}' ELSE details::text END,
                     DROP COLUMN row_hash,
                     DROP COLUMN prev_hash,
                     DROP COLUMN chain_seq,

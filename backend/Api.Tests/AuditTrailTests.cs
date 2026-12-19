@@ -22,6 +22,58 @@ public sealed class AuditTrailTests(PostgresFixture postgres)
     private const string AppPassword = "integration-test-only";
 
     [Fact]
+    public async Task PopulatedAuditDetailsSurviveUpgradeAndReupgrade()
+    {
+        const string previous = "20261209165642_FindingAttachmentMetadata";
+        const string structured = "20261210155057_StructuredAuditTrail";
+        // Downgrade only a separate database in the shared test container.
+        var connection = new NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Database = "audit_migration" };
+        await using var database = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(connection.ConnectionString).Options);
+        await database.Database.MigrateAsync(previous);
+        await using var seed = new NpgsqlConnection(connection.ConnectionString);
+        await seed.OpenAsync();
+        await Execute(seed, """
+            INSERT INTO assets (id, name) VALUES (1, 'Storage');
+            INSERT INTO findings (id, title, description, asset_id, severity, discovery_date, source)
+            VALUES (1, 'Bucket', 'Description', 1, 'high', CURRENT_DATE, 'internal');
+            INSERT INTO finding_audit_events (finding_id, action, details) VALUES
+                (1, 'assignee_changed', 'Reassigned "manually"'),
+                (1, 'details_edited', '{unfinished'),
+                (1, 'finding_created', NULL),
+                (1, 'assignee_changed', '{"oldValue":null,"newValue":42}'),
+                (1, 'due_date_changed', '{"oldValue":"2026-12-01","newValue":null}'),
+                (1, 'attachment_added', '{"oldValue":null,"newValue":{"FileName":"a.txt","SizeBytes":7,"Sha256":"abc"}}'),
+                (1, 'attachment_added', '{"attachment":{"id":9,"fileName":"b.txt","sizeBytes":3,"sha256":"def"}}'),
+                (1, 'assignee_changed', '{"changes":[{"field":"assignedToUserId","from":null,"to":"5"}]}');
+            """);
+
+        await database.Database.MigrateAsync(structured);
+        var details = await ReadDetailsAsync();
+        Assert.Equal("Reassigned \"manually\"", JsonSerializer.Deserialize<string>(details[0]!));
+        Assert.Equal("{unfinished", JsonSerializer.Deserialize<string>(details[1]!));
+        Assert.Null(details[2]);
+        Assert.Equal(new AuditChange("assignedToUserId", null, "42"), Assert.Single(Parse(3).Changes!));
+        Assert.Equal(new AuditChange("dueAt", "2026-12-01", null), Assert.Single(Parse(4).Changes!));
+        Assert.Equal(new AuditAttachment(0, "a.txt", 7, "abc"), Parse(5).Attachment);
+        Assert.Equal(new AuditAttachment(9, "b.txt", 3, "def"), Parse(6).Attachment);
+        Assert.Equal(new AuditChange("assignedToUserId", null, "5"), Assert.Single(Parse(7).Changes!));
+        Assert.Contains("\"from\": null", details[7]);
+
+        await database.Database.MigrateAsync(previous);
+        Assert.Equal("Reassigned \"manually\"", await database.Database
+            .SqlQueryRaw<string>("SELECT details AS \"Value\" FROM finding_audit_events WHERE id = 1").SingleAsync());
+        await database.Database.MigrateAsync(structured);
+        Assert.Equal(details, await ReadDetailsAsync());
+        var report = await AuditChain.VerifyAsync(new AuditRepository(database).ReadChainAsync(default), default);
+        Assert.True(report.Intact, report.Problem);
+
+        Task<string?[]> ReadDetailsAsync() => database.FindingAuditEvents.OrderBy(e => e.Id)
+            .Select(e => e.Details).ToArrayAsync();
+        AuditDetails Parse(int index) => JsonSerializer.Deserialize<AuditDetails>(details[index]!, AuditJson.Options)!;
+    }
+
+    [Fact]
     public async Task CreatingAFindingRecordsWhoCreatedItWithoutTheDescription()
     {
         var (userId, actor) = await AddUserAsync("pm", "Pat Manager");
