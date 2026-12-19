@@ -29,7 +29,7 @@ describe('FindingAttachmentsView', () => {
     expect(markup).toContain('Add evidence')
     expect(markup).toContain('type="file"')
     expect(markup).toContain('accept=".png,.jpg,.jpeg,.pdf,.txt,.log,.csv,.json,.sarif,.xml,.nessus"')
-    expect(markup).toContain('up to 10 MB')
+    expect(markup).not.toContain('up to 10 MB')
   })
 
   it('hides the upload form from read-only roles', () => {

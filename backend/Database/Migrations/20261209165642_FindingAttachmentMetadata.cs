@@ -38,7 +38,6 @@ namespace Database.Migrations
                     sha256 = encode(sha256(content), 'hex'),
                     content_type = COALESCE(content_type, 'application/octet-stream'),
                     created_at = COALESCE(created_at, CURRENT_TIMESTAMP);
-                DELETE FROM finding_attachments WHERE size_bytes = 0;
                 """);
 
             migrationBuilder.AlterColumn<string>(
@@ -96,7 +95,7 @@ namespace Database.Migrations
             migrationBuilder.AddCheckConstraint(
                 name: "finding_attachments_size_check",
                 table: "finding_attachments",
-                sql: "size_bytes > 0");
+                sql: "size_bytes = octet_length(content)");
         }
 
         /// <inheritdoc />
