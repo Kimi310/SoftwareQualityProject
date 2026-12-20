@@ -202,9 +202,10 @@ IP per ten-minute window, with no queue. Excess requests return `429` and
 `Retry-After`. Limits are in-memory for a single API instance and reset on restart;
 multi-instance deployments need shared or gateway-level abuse controls. Behind
 a proxy, configure trusted proxy forwarding before using client IPs for limits.
-The frontend omits authentication cookies on this public request; HTML form
-content types are rejected, so this endpoint does not require the authenticated
-session's CSRF token. Use HTTPS in production to protect report details and email.
+React shows the form only to anonymous visitors and redirects signed-in users
+to `/`. The shared client sends any existing session cookie so the API can
+reject authenticated submissions even if the session changed in another tab.
+Use HTTPS in production to protect report details and email.
 
 ### Manual finding creation
 

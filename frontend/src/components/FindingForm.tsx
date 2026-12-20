@@ -54,7 +54,9 @@ export function FindingForm({ mode, onSubmit, onSuccess }: {
       } else if (error instanceof ApiError && error.status === 401) {
         setFailure('Your session has expired. Please sign in again before submitting.')
       } else if (error instanceof ApiError && error.status === 403) {
-        setFailure('You do not have permission to create findings, or your account is inactive.')
+        setFailure(mode === 'public'
+          ? 'Sign out before submitting a public report.'
+          : 'You do not have permission to create findings, or your account is inactive.')
       } else if (error instanceof ApiError && error.status === 429) {
         setFailure('Too many submissions. Please wait up to 10 minutes before trying again.')
       } else if (error instanceof ApiError && error.status === 413) {

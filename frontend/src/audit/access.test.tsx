@@ -70,10 +70,24 @@ describe('who can read the audit trail', () => {
   })
 })
 
-describe('links to the audit trail', () => {
+describe('role-based navigation', () => {
   function navbar(role: string | null) {
     return renderToStaticMarkup(withSession(role, <MemoryRouter><Navbar /></MemoryRouter>))
   }
+
+  it.each(['analyst', 'developer', 'pm', 'auditor'])('shows internal links instead of reporting for %s', role => {
+    const markup = navbar(role)
+    expect(markup).toContain('Dashboard')
+    expect(markup).toContain('href="/findings"')
+    expect(markup).not.toContain('href="/reporting"')
+  })
+
+  it.each([null, 'pending', 'unknown'])('hides internal links for %j and reserves reporting for visitors', role => {
+    const markup = navbar(role)
+    expect(markup).not.toContain('Dashboard')
+    expect(markup).not.toContain('href="/findings"')
+    expect(markup.includes('href="/reporting"')).toBe(role === null)
+  })
 
   it.each(['pm', 'auditor'])('appear in the navigation for %s', role => {
     expect(navbar(role)).toContain('href="/audit"')

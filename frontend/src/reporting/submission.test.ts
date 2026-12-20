@@ -48,15 +48,15 @@ describe('public report validation', () => {
 })
 
 describe('anonymous report submission', () => {
-  it('posts JSON without authentication cookies and uses a timeout', async () => {
+  it('uses the shared client session settings and a timeout', async () => {
     vi.mocked(api.POST).mockResolvedValue({ response: new Response(null, { status: 204 }) })
     await submitReport(validReport)
     expect(api.POST).toHaveBeenCalledWith('/public/reports', {
-      body: validReport, credentials: 'omit', signal: expect.any(AbortSignal),
+      body: validReport, signal: expect.any(AbortSignal),
     })
   })
 
-  it.each([400, 429, 500])('surfaces HTTP %s instead of acknowledging success', async status => {
+  it.each([400, 403, 429, 500])('surfaces HTTP %s instead of acknowledging success', async status => {
     vi.mocked(api.POST).mockRejectedValue(new ApiError(status))
     await expect(submitReport(validReport)).rejects.toHaveProperty('status', status)
   })
