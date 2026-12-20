@@ -263,9 +263,10 @@ are accepted as one role. `/auth/me` returns the synchronized application role.
 Finding creation and listing apply `CreateFinding` and `ViewFindings` respectively.
 Future business controller actions must explicitly apply the relevant policy,
 for example `[Authorize(Policy = ApplicationPolicies.CreateFinding)]`.
-Developer updates must additionally restrict editable fields to the status and
-details permitted by the specification. The remaining policies do not implement
-finding updates, assignment, or user-management APIs or their field-level rules.
+Analysts and PMs can edit and assign any finding and set its due date.
+Developers can change status and details only on findings assigned to them.
+Only PMs can accept risk. Evidence uploads use `UpdateFinding` without an
+ownership restriction. Auditors have read-only access, including finding history.
 
 Sign out and sign in again after configuring or changing roles. Role claims
 are a snapshot in the one-hour cookie, so an existing session does not

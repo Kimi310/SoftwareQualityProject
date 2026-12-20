@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/context'
+import type { CurrentUser } from '../auth/session'
 import { canReadAuditTrail } from '../audit/permissions'
 import { FindingAttachments } from '../components/FindingAttachments'
 import { DetailsForm, StatusForm } from '../components/FindingChangeForms'
@@ -15,13 +16,18 @@ import './FindingDetailPage.css'
 
 export function FindingDetailPage() {
   const { id } = useParams()
-  const findingId = Number(id)
-  const validId = Number.isInteger(findingId) && findingId > 0
   const { session } = useAuth()
-  const role = session.user?.role
-  const canView = session.status === 'authenticated' && canViewFindings(role)
-  const canAssign = canView && canAssignFinding(role)
-  const canUpload = canView && canUploadAttachment(role)
+  if (!session.user || !canViewFindings(session.user.role)) return <div className="notice notice-error" role="alert">
+    <Icon name="lock" />You do not have permission to view findings.
+  </div>
+
+  const viewer = session.user
+  return <FindingWorkspace key={`${id}:${viewer.id}:${viewer.role}`} findingId={Number(id)} viewer={viewer} />
+}
+
+function FindingWorkspace({ findingId, viewer }: { findingId: number; viewer: CurrentUser }) {
+  const validId = Number.isInteger(findingId) && findingId > 0
+  const canAssign = canAssignFinding(viewer.role)
   const [finding, setFinding] = useState<FindingDetail | null>(null)
   const [users, setUsers] = useState<AssignableUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -30,7 +36,7 @@ export function FindingDetailPage() {
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    if (!canView || !validId) return
+    if (!validId) return
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
     Promise.all([getFinding(findingId, signal), canAssign ? loadAssignableUsers(signal) : Promise.resolve([])])
@@ -47,7 +53,7 @@ export function FindingDetailPage() {
         setLoading(false)
       })
     return () => controller.abort()
-  }, [findingId, validId, canView, canAssign, reloadKey, session.user?.id])
+  }, [findingId, validId, canAssign, reloadKey])
 
   function reload() {
     setLoading(true)
@@ -55,10 +61,6 @@ export function FindingDetailPage() {
     setNotice('')
     setReloadKey(value => value + 1)
   }
-
-  if (!canView) return <div className="notice notice-error" role="alert">
-    <Icon name="lock" />You do not have permission to view findings.
-  </div>
 
   return <section className="finding-detail-page">
     <Link className="back-link" to="/findings">&larr; Back to findings</Link>
@@ -68,16 +70,13 @@ export function FindingDetailPage() {
           <p>{error || 'Could not load this finding.'}</p><button type="button" onClick={reload}>Retry</button>
         </div>
           : <>
-            <FindingDetailView finding={finding} users={users} canAssign={canAssign} notice={notice}
-              canChange={canChangeFinding(role, session.user?.id, finding.assignedToUserId)}
-              canAcceptRisk={canAcceptRisk(role)}
-              canReadHistory={canReadAuditTrail(role)}
+            <FindingDetailView finding={finding} users={users} viewer={viewer} notice={notice}
               onSaved={(updated, message) => {
                 setFinding(updated)
                 setNotice(message)
               }}
               onReload={reload} />
-            <FindingAttachments findingId={findingId} canUpload={canUpload} />
+            <FindingAttachments findingId={findingId} canUpload={canUploadAttachment(viewer.role)} />
           </>}
   </section>
 }
@@ -94,12 +93,7 @@ function loadErrorMessage(failure: unknown) {
 type DetailProps = {
   finding: FindingDetail
   users: AssignableUser[]
-  canAssign: boolean
-  /** May change this finding's status and details (FIND-06); the API checks it again. */
-  canChange?: boolean
-  canAcceptRisk?: boolean
-  /** PMs and auditors get a link to this finding's audit trail; nobody else sees it. */
-  canReadHistory?: boolean
+  viewer: Pick<CurrentUser, 'id' | 'role'>
   /** A confirmation to show, such as "Status saved." */
   notice?: string
   onSaved: (finding: FindingDetail, notice: string) => void
@@ -107,9 +101,9 @@ type DetailProps = {
 }
 
 export function FindingDetailView({
-  finding, users, canAssign, canChange = false, canAcceptRisk = false, canReadHistory = false, notice = '', onSaved,
-  onReload,
+  finding, users, viewer, notice = '', onSaved, onReload,
 }: DetailProps) {
+  const canChange = canChangeFinding(viewer.role, viewer.id, finding.assignedToUserId)
   const [editing, setEditing] = useState(false)
   const saved = (updated: FindingDetail, message: string) => {
     setEditing(false)
@@ -127,14 +121,14 @@ export function FindingDetailView({
           {finding.isOverdue && <span className="badge badge-overdue">Overdue</span>}
         </p>
       </div>
-      {canReadHistory && <Link className="button" to={`/audit?finding=${finding.id}`}>
+      {canReadAuditTrail(viewer.role) && <Link className="button" to={`/audit?finding=${finding.id}`}>
         <Icon name="history" />View history
       </Link>}
     </header>
     {notice && <p className="notice notice-success" role="status"><Icon name="check" />{notice}</p>}
     <div className="finding-detail-grid">
       <section className="panel finding-detail-body" aria-label="Finding details">
-        {editing
+        {canChange && editing
           ? <DetailsForm key={finding.version} finding={finding} onSaved={saved} onReload={onReload}
             onCancel={() => setEditing(false)} />
           : <>
@@ -153,12 +147,12 @@ export function FindingDetailView({
       <div className="finding-side">
       {canChange && <section className="panel finding-ownership" aria-label="Status">
         <h2>Status</h2>
-        <StatusForm key={finding.version} finding={finding} canAcceptRisk={canAcceptRisk} onSaved={saved}
+        <StatusForm key={finding.version} finding={finding} canAcceptRisk={canAcceptRisk(viewer.role)} onSaved={saved}
           onReload={onReload} />
       </section>}
       <section className="panel finding-ownership" aria-label="Ownership">
         <h2>Ownership</h2>
-        {canAssign
+        {canAssignFinding(viewer.role)
           ? <AssignmentForm key={finding.version} finding={finding} users={users}
             onSaved={updated => saved(updated, 'Assignment saved.')} onReload={onReload} />
           : <dl className="finding-facts">

@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../api/client'
 import type { AssignableUser, FindingDetail } from '../findings/findings'
@@ -16,9 +17,15 @@ const users: AssignableUser[] = [
   { id: 7, displayName: 'Dana Developer', role: 'developer' },
 ]
 
+const analyst = { id: 3, role: 'analyst' }
+const developer = { id: 7, role: 'developer' }
+const pm = { id: 5, role: 'pm' }
+
 function render(props: Partial<Parameters<typeof FindingDetailView>[0]> = {}) {
-  return renderToStaticMarkup(<FindingDetailView finding={finding} users={users} canAssign={false}
-    onSaved={() => {}} onReload={() => {}} {...props} />)
+  return renderToStaticMarkup(<MemoryRouter>
+    <FindingDetailView finding={finding} users={users} viewer={{ id: 9, role: 'auditor' }}
+      onSaved={() => {}} onReload={() => {}} {...props} />
+  </MemoryRouter>)
 }
 
 describe('FindingDetailView', () => {
@@ -45,12 +52,12 @@ describe('FindingDetailView', () => {
   })
 
   it('tells assigners when there is no due date yet, as viewers are told', () => {
-    expect(render({ canAssign: true, finding: { ...finding, dueAt: null } })).toContain('No due date yet.')
-    expect(render({ canAssign: true })).not.toContain('No due date')
+    expect(render({ viewer: analyst, finding: { ...finding, dueAt: null } })).toContain('No due date yet.')
+    expect(render({ viewer: analyst })).not.toContain('No due date')
   })
 
-  it('lets assigners pick an assignee and a due date', () => {
-    const markup = render({ canAssign: true })
+  it.each([analyst, pm])('lets $role pick an assignee and a due date', viewer => {
+    const markup = render({ viewer })
     expect(markup).toContain('<select')
     expect(markup).toContain('Alex Analyst (analyst)')
     expect(markup).toMatch(/<input[^>]*type="date"/)
@@ -58,19 +65,19 @@ describe('FindingDetailView', () => {
   })
 
   it('keeps an owner who can no longer be assigned visible but not selectable', () => {
-    const markup = render({ canAssign: true, users: [users[0]] })
+    const markup = render({ viewer: analyst, users: [users[0]] })
     expect(markup).toMatch(/<option value="7" disabled=""[^>]*>Dana Developer \(no longer assignable\)<\/option>/)
   })
 
   it('shows "Unassigned" as a placeholder that cannot be chosen again', () => {
     const markup = render({
-      canAssign: true, finding: { ...finding, assignedToUserId: null, assignedToName: null },
+      viewer: analyst, finding: { ...finding, assignedToUserId: null, assignedToName: null },
     })
     expect(markup).toMatch(/<option value="" disabled=""[^>]*>Unassigned<\/option>/)
   })
 
   it('confirms a saved assignment', () => {
-    expect(render({ canAssign: true, notice: 'Assignment saved.' })).toContain('Assignment saved.')
+    expect(render({ viewer: analyst, notice: 'Assignment saved.' })).toContain('Assignment saved.')
   })
 })
 
@@ -81,20 +88,28 @@ describe('status and edit controls', () => {
     expect(markup).not.toContain('Edit details')
   })
 
-  it('let people who may change it pick a status and edit the details', () => {
-    const markup = render({ canChange: true })
+  it.each([null, 8])('keeps a developer read-only when the owner is %s', assignedToUserId => {
+    const markup = render({ viewer: developer, finding: { ...finding, assignedToUserId } })
+    expect(markup).not.toContain('<form')
+    expect(markup).not.toContain('Edit details')
+  })
+
+  it.each([analyst, pm, developer])('lets $role change status and edit details on this finding', viewer => {
+    const markup = render({ viewer })
     expect(markup).toContain('Save status')
     expect(markup).toContain('Edit details')
     expect(markup).toMatch(/<option value="triaged">triaged<\/option>/)
+    if (viewer.role === 'developer') expect(markup).not.toContain('Save assignment')
   })
 
   it('offer accepted risk only to PMs', () => {
-    expect(render({ canChange: true })).not.toContain('value="accepted risk"')
-    expect(render({ canChange: true, canAcceptRisk: true })).toMatch(/<option value="accepted risk">/)
+    expect(render({ viewer: developer })).not.toContain('value="accepted risk"')
+    expect(render({ viewer: analyst })).not.toContain('value="accepted risk"')
+    expect(render({ viewer: pm })).toMatch(/<option value="accepted risk">/)
   })
 
   it('show a finding that is already an accepted risk as such, even to non-PMs', () => {
-    const markup = render({ canChange: true, finding: { ...finding, status: 'accepted risk' } })
+    const markup = render({ viewer: developer, finding: { ...finding, status: 'accepted risk' } })
     expect(markup).toMatch(/<option value="accepted risk" disabled="" selected=""/)
   })
 })

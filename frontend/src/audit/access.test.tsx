@@ -104,14 +104,15 @@ describe('role-based navigation', () => {
     discoveryDate: '2026-11-20', status: 'new', source: 'internal', isOverdue: false, version: 1,
   }
 
-  function detail(canReadHistory: boolean) {
-    return renderToStaticMarkup(<MemoryRouter><FindingDetailView finding={finding} users={[]} canAssign={false}
-      canReadHistory={canReadHistory} onSaved={() => {}} onReload={() => {}} /></MemoryRouter>)
+  function detail(role: string) {
+    return renderToStaticMarkup(<MemoryRouter><FindingDetailView finding={finding} users={[]}
+      viewer={{ id: 3, role }} onSaved={() => {}} onReload={() => {}} /></MemoryRouter>)
   }
 
   it('offer "View history" on a finding only when allowed', () => {
-    expect(detail(true)).toContain('href="/audit?finding=44"')
-    expect(detail(false)).not.toContain('/audit')
-    expect(detail(false)).not.toContain('View history')
+    expect(detail('pm')).toContain('href="/audit?finding=44"')
+    expect(detail('auditor')).toContain('href="/audit?finding=44"')
+    expect(detail('analyst')).not.toContain('/audit')
+    expect(detail('developer')).not.toContain('View history')
   })
 })
