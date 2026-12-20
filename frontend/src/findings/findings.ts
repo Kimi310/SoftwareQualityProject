@@ -40,6 +40,28 @@ export function canAssignFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
 }
 
+/**
+ * FIND-06: who may change a finding's status and details. Mirrors Service.Rules.FindingPermissions so controls are only
+ * shown to people who can use them; the API decides. Analysts and PMs: any finding. Developers: only their own.
+ */
+export function canChangeFinding(role: string | null | undefined, userId: number | null | undefined,
+  assignedToUserId: number | null | undefined) {
+  if (role === 'analyst' || role === 'pm') return true
+  return role === 'developer' && userId != null && userId === assignedToUserId
+}
+
+/** Accepting a risk closes a finding without fixing it, so only PMs may (separation of duties). */
+export function canAcceptRisk(role?: string | null) {
+  return role === 'pm'
+}
+
+export const maxReasonLength = 500
+
+/** Closing a finding needs a reason, which goes into the audit trail. */
+export function statusNeedsReason(status: string) {
+  return status === 'remediated' || status === 'accepted risk'
+}
+
 function oneOf(value: string | null, allowed: readonly string[]) {
   return value !== null && allowed.includes(value) ? value : undefined
 }
@@ -177,6 +199,42 @@ export async function updateAssignment(id: number, change: AssignmentChange) {
   const { data } = await api.PATCH('/findings/{id}/assignment', {
     params: { path: { id } },
     body,
+    headers: { 'X-CSRF-TOKEN': token },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!data) throw new Error('The API returned no updated finding.')
+  return data
+}
+
+export type StatusChange = { status: string; reason?: string; version: number }
+
+export async function updateStatus(id: number, change: StatusChange) {
+  const reason = change.reason?.trim()
+  const token = await requestToken()
+  const { data } = await api.PATCH('/findings/{id}/status', {
+    params: { path: { id } },
+    body: { status: change.status, ...(reason && { reason }), version: change.version },
+    headers: { 'X-CSRF-TOKEN': token },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!data) throw new Error('The API returned no updated finding.')
+  return data
+}
+
+/** Only the fields that changed; the rest are left out so the API keeps them. */
+export type DetailsChange = {
+  title?: string
+  description?: string
+  affectedAsset?: string
+  severity?: string
+  version: number
+}
+
+export async function updateDetails(id: number, change: DetailsChange) {
+  const token = await requestToken()
+  const { data } = await api.PATCH('/findings/{id}', {
+    params: { path: { id } },
+    body: change,
     headers: { 'X-CSRF-TOKEN': token },
     signal: AbortSignal.timeout(15000),
   })

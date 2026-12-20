@@ -27,4 +27,18 @@ public interface IFindingRepository
     /// </summary>
     Task<FindingAssignmentResult> UpdateAssignmentAsync(
         int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Changes the status in one transaction: the actor's right to change this finding (FindingPermissions) and the
+    /// version are checked against the row being changed, and a status_changed event with the reason is written.
+    /// </summary>
+    Task<FindingChangeResult> UpdateStatusAsync(
+        int id, FindingStatusUpdate update, AuditActor actor, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Changes title, description, asset and/or severity in one transaction, with the same checks as
+    /// UpdateStatusAsync, and one details_edited event listing the changed fields (the description only as hashes).
+    /// </summary>
+    Task<FindingChangeResult> UpdateDetailsAsync(
+        int id, FindingDetailsUpdate update, AuditActor actor, CancellationToken cancellationToken);
 }

@@ -59,8 +59,8 @@ CREATE TABLE finding_links (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
--- Append-only and hash-chained: the triggers, functions and the vms_app role are created by the EF migration
--- StructuredAuditTrail (backend/Database/Migrations), which is the source of truth.
+-- Append-only and hash-chained: the triggers, functions and the vms_app role are created by the EF migrations
+-- StructuredAuditTrail and FindingChangeSafetyNet (backend/Database/Migrations), which are the source of truth.
 CREATE TABLE finding_audit_events (
     id SERIAL PRIMARY KEY,
     finding_id INTEGER NOT NULL REFERENCES findings (id),
@@ -71,7 +71,7 @@ CREATE TABLE finding_audit_events (
     actor_role TEXT,
     action TEXT NOT NULL CONSTRAINT finding_audit_events_action_check CHECK (action IN ('finding_created',
         'finding_reported', 'assignee_changed', 'due_date_changed', 'attachment_added', 'status_changed',
-        'details_edited')),
+        'details_edited', 'changed_outside_app')),
     details JSONB,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     trace_id TEXT,

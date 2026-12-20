@@ -300,9 +300,10 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         var detail = await Repository(database).GetAsync(findingId, default);
         Assert.Null(detail!.AssignedToUserId);
         Assert.Null(detail.DueAt);
-        // Only the creation event: a rejected change must leave no audit event behind.
-        Assert.False(await database.FindingAuditEvents.AnyAsync(
-            e => e.FindingId == findingId && e.Action != AuditActions.FindingCreated));
+        // A rejected change must leave no audit event behind. The creation event is expected, and so is the
+        // database's own changed_outside_app event when a test simulates a concurrent edit with raw SQL.
+        Assert.False(await database.FindingAuditEvents.AnyAsync(e => e.FindingId == findingId
+            && e.Action != AuditActions.FindingCreated && e.Action != AuditActions.ChangedOutsideApp));
     }
 
     private static AuditActor Actor(int userId) => AuditActor.ForUser(userId, "Test actor", "pm");

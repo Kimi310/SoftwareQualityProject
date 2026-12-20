@@ -12,15 +12,19 @@ public static class AuditActions
     public const string DueDateChanged = "due_date_changed";
     public const string AttachmentAdded = "attachment_added";
 
-    /// <summary>Reserved for the "record every finding change" card (status and edit endpoints).</summary>
     public const string StatusChanged = "status_changed";
-
-    /// <summary>Reserved for the "record every finding change" card (status and edit endpoints).</summary>
     public const string DetailsEdited = "details_edited";
+
+    /// <summary>
+    /// Written by the database itself (trigger findings_audit_direct_change) when a finding is changed outside the
+    /// API, for example with psql. It lists the names of the changed fields only.
+    /// </summary>
+    public const string ChangedOutsideApp = "changed_outside_app";
 
     public static readonly IReadOnlyList<string> All =
     [
-        FindingCreated, FindingReported, AssigneeChanged, DueDateChanged, AttachmentAdded, StatusChanged, DetailsEdited
+        FindingCreated, FindingReported, AssigneeChanged, DueDateChanged, AttachmentAdded, StatusChanged, DetailsEdited,
+        ChangedOutsideApp
     ];
 }
 
