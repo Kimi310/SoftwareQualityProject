@@ -158,10 +158,11 @@ namespace Database.Migrations
                         .HasColumnName("content");
 
                     b.Property<string>("ContentType")
+                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content_type");
 
-                    b.Property<DateTime?>("CreatedAt")
+                    b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
@@ -176,6 +177,17 @@ namespace Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("finding_id");
 
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
                     b.Property<int?>("UploadedByUserId")
                         .HasColumnType("integer")
                         .HasColumnName("uploaded_by_user_id");
@@ -183,11 +195,16 @@ namespace Database.Migrations
                     b.HasKey("Id")
                         .HasName("finding_attachments_pkey");
 
-                    b.HasIndex("FindingId");
-
                     b.HasIndex("UploadedByUserId");
 
-                    b.ToTable("finding_attachments", (string)null);
+                    b.HasIndex(new[] { "FindingId", "CreatedAt" }, "ix_finding_attachments_finding_created");
+
+                    b.ToTable("finding_attachments", null, t =>
+                        {
+                            t.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("finding_attachments_size_check", "size_bytes = octet_length(content)");
+                        });
                 });
 
             modelBuilder.Entity("Database.Entities.FindingAuditEvent", b =>

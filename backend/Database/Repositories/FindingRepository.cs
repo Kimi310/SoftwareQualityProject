@@ -12,6 +12,7 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
 {
     public const string AssigneeChangedAction = "assignee_changed";
     public const string DueDateChangedAction = "due_date_changed";
+    public const string AttachmentAddedAction = "attachment_added";
 
     private DateTime UtcNow => timeProvider.GetUtcNow().UtcDateTime;
 
@@ -216,14 +217,19 @@ public sealed class FindingRepository(AppDbContext database, TimeProvider timePr
 
     private void AddAuditEvent(
         int findingId, int actorUserId, string action, object? oldValue, object? newValue, DateTime occurredAt) =>
-        database.FindingAuditEvents.Add(new FindingAuditEvent
+        database.FindingAuditEvents.Add(NewAuditEvent(findingId, actorUserId, action, oldValue, newValue, occurredAt));
+
+    /// <summary>The one shape every finding audit row has: who did what, with old and new values as JSON.</summary>
+    internal static FindingAuditEvent NewAuditEvent(
+        int findingId, int actorUserId, string action, object? oldValue, object? newValue, DateTime occurredAt) =>
+        new()
         {
             FindingId = findingId,
             ActorUserId = actorUserId,
             Action = action,
             Details = JsonSerializer.Serialize(new { oldValue, newValue }),
             OccurredAt = occurredAt
-        });
+        };
 
     // FIND-11: once descriptions are encrypted at rest, this is the single place to decrypt them.
     private static FindingDetail ToDetail(Finding finding, DateTime now, string? assignedToName) =>

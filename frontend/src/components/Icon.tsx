@@ -6,6 +6,8 @@ const paths = {
   arrow: 'M5 12h14 M13 6l6 6-6 6',
   check: 'M5 12l4 4L19 6',
   lock: 'M7 10V7a5 5 0 0 1 10 0v3 M5 10h14v11H5z M12 14v3',
+  paperclip: 'M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9',
+  download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
 } as const
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {

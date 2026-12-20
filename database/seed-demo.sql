@@ -1,8 +1,8 @@
 -- LOCAL DEMO DATA ONLY. Never run against a shared or production database.
 --
 -- Fills the local database with demo users and findings covering every case on the findings list and
--- detail page: each severity and status, assigned and unassigned, overdue, due later, no due date, and
--- closed findings whose due date has passed (which must NOT show as overdue).
+-- detail page: each severity and status, assigned and unassigned, overdue, due later, no due date,
+-- closed findings whose due date has passed (which must NOT show as overdue), and evidence attachments.
 --
 -- Run it (again) at any time; it first removes the demo rows it created before:
 --   Get-Content database/seed-demo.sql | docker compose exec -T database sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
@@ -93,6 +93,26 @@ SELECT d.title, d.description,
        now()
 FROM demo_findings d
 ORDER BY d.discovered_days_ago DESC;
+
+-- Two pieces of evidence on the SQL injection finding: a scan excerpt and a 1x1 PNG "screenshot".
+-- Size and SHA-256 are computed from the bytes, the same way the API stores them.
+INSERT INTO finding_attachments (finding_id, file_name, content_type, content, size_bytes, sha256,
+                                 uploaded_by_user_id, created_at)
+SELECT f.id, e.file_name, e.content_type, e.content, octet_length(e.content), encode(sha256(e.content), 'hex'),
+       (SELECT id FROM users WHERE oidc_issuer = 'demo-seed' AND oidc_subject = 'demo-analyst'),
+       now() - make_interval(days => e.days_ago)
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+CROSS JOIN (VALUES
+    ('sqlmap-login.txt', 'text/plain; charset=utf-8',
+     convert_to('sqlmap identified the following injection point(s):' || chr(10)
+                || 'Parameter: username (POST)' || chr(10)
+                || '    Type: boolean-based blind' || chr(10)
+                || '    Payload: username=admin'' AND 1=1-- -&password=x' || chr(10), 'UTF8'), 2),
+    ('login-error.png', 'image/png',
+     decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'), 1)
+) AS e(file_name, content_type, content, days_ago)
+WHERE f.title = 'SQL injection in login form';
 
 COMMIT;
 

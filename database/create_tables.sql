@@ -40,11 +40,15 @@ CREATE TABLE finding_attachments (
     id SERIAL PRIMARY KEY,
     finding_id INTEGER NOT NULL REFERENCES findings (id),
     file_name TEXT NOT NULL,
-    content_type TEXT,
+    content_type TEXT NOT NULL,
     content BYTEA NOT NULL,
+    size_bytes BIGINT NOT NULL CONSTRAINT finding_attachments_size_check CHECK (size_bytes = octet_length(content)),
+    sha256 CHAR(64) NOT NULL CONSTRAINT finding_attachments_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     uploaded_by_user_id INTEGER REFERENCES users (id),
-    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX ix_finding_attachments_finding_created ON finding_attachments (finding_id, created_at);
 
 CREATE TABLE finding_links (
     id SERIAL PRIMARY KEY,
