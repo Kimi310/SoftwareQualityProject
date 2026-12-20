@@ -183,7 +183,8 @@ The form collects a title (200 characters), description (10,000), affected
 asset/component (200), severity (`critical`, `high`, `medium`, or `low`), and
 contact email (254). React and the API validate required fields and input limits.
 
-`POST /public/reports` accepts a JSON body with `title`, `description`,
+`POST /public/reports` accepts anonymous requests only. Requests with a valid
+session cookie return `403` without saving a report. The JSON body contains `title`, `description`,
 `affectedAsset`, `severity`, and `reporterEmail`. The API saves the finding with
 status `new`, source `external`, and the current UTC date as its discovery date.
 The affected asset is saved as a new, unverified asset name for later triage;
@@ -249,6 +250,7 @@ are accepted as one role. `/auth/me` returns the synchronized application role.
 
 | Policy | Allowed roles |
 |--------|---------------|
+| `SubmitPublicReport` | anonymous only |
 | `ViewFindings` | analyst, developer, pm, auditor |
 | `CreateFinding` | analyst, pm |
 | `UpdateFinding` | analyst, developer, pm |

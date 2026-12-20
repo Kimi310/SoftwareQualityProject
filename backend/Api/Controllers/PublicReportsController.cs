@@ -2,6 +2,7 @@ using Api.Dto;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -9,7 +10,7 @@ namespace Api.Controllers;
 
 [ApiController]
 [Route("public/reports")]
-[AllowAnonymous]
+[Authorize(Policy = ApplicationPolicies.SubmitPublicReport)]
 [EnableRateLimiting("public-reports")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PublicReportsController(IPublicReportRepository reports) : ControllerBase
@@ -18,6 +19,7 @@ public sealed class PublicReportsController(IPublicReportRepository reports) : C
     [RequestSizeLimit(64 * 1024)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status415UnsupportedMediaType)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]

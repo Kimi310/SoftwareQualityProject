@@ -43,6 +43,25 @@ public sealed class PublicReportingTests
     }
 
     [Theory]
+    [InlineData("analyst")]
+    [InlineData("developer")]
+    [InlineData("pm")]
+    [InlineData("auditor")]
+    [InlineData("pending")]
+    public async Task AuthenticatedSessionsCannotSubmitExternalReports(string role)
+    {
+        var repository = new RecordingRepository();
+        using var application = CreateApplication(repository);
+        using var client = CreateClient(application);
+        client.DefaultRequestHeaders.Add("Cookie", AuthenticationApplication.SessionCookie(application, role));
+
+        using var response = await client.PostAsJsonAsync("/public/reports", ValidReport());
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(repository.Reports);
+    }
+
+    [Theory]
     [InlineData("title", "")]
     [InlineData("title", "   ")]
     [InlineData("description", "")]

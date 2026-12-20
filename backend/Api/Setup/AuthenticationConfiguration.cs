@@ -106,6 +106,8 @@ public static class AuthenticationConfiguration
     {
         services.AddAuthorizationBuilder().SetFallbackPolicy(
                 new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(ApplicationPolicies.SubmitPublicReport, policy => policy.RequireAssertion(
+                context => !context.User.Identities.Any(identity => identity.IsAuthenticated)))
             .AddPolicy(ApplicationPolicies.ViewFindings, policy => policy.RequireAuthenticatedUser()
                 .RequireRole(ApplicationRoles.Analyst, ApplicationRoles.Developer, ApplicationRoles.Pm, ApplicationRoles.Auditor))
             .AddPolicy(ApplicationPolicies.CreateFinding, policy => policy.RequireAuthenticatedUser()
