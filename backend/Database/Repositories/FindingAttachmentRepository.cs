@@ -72,6 +72,7 @@ public sealed class FindingAttachmentRepository(
         await transaction.CommitAsync(cancellationToken);
         AuditTrail.LogRecorded(logger, [auditEvent]);
 
+        // Read from the users table, like ListAsync, so the response always matches what the list shows.
         var uploaderName = await database.Users.AsNoTracking()
             .Where(u => u.Id == uploadedByUserId).Select(u => u.DisplayName)
             .SingleOrDefaultAsync(cancellationToken);

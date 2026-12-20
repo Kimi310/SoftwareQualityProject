@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  attachmentExtensions, describeExtensions, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
-  precheckAttachment, uploadAttachment, uploadErrorMessage, type FindingAttachment,
+  allowedFileTypes, attachmentExtensions, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
+  precheckAttachment, shortHash, uploadAttachment, uploadErrorMessage, type FindingAttachment,
 } from '../findings/attachments'
 import { isoToDay } from '../findings/findings'
 import { Icon } from './Icon'
@@ -70,31 +70,35 @@ export function FindingAttachmentsView(
     }
   }
 
+  function list() {
+    if (loading) return <p className="empty-state" role="status">Loading evidence...</p>
+    if (error) return <div className="notice notice-error" role="alert">
+      <p>{error}</p><button type="button" onClick={onRetry}>Retry</button>
+    </div>
+    if (attachments.length === 0) return <p className="attachments-empty">No evidence attached yet.</p>
+    return <ul className="attachment-list">
+      {attachments.map(attachment => <li key={attachment.id}>
+        <div className="attachment-meta">
+          <span className="attachment-name">{attachment.fileName}</span>
+          <span className="attachment-details">
+            {formatBytes(attachment.sizeBytes ?? 0)} · {attachment.uploadedByName ?? 'Unknown user'}
+            {attachment.createdAt && <> · {isoToDay(attachment.createdAt)}</>}
+          </span>
+          <span className="attachment-hash" title="SHA-256 of the stored file">
+            SHA-256 {shortHash(attachment.sha256)}
+          </span>
+        </div>
+        <button type="button" className="attachment-download" disabled={downloading === attachment.id}
+          aria-label={`Download ${attachment.fileName}`} onClick={() => download(attachment)}>
+          <Icon name="download" size={16} />{downloading === attachment.id ? 'Downloading...' : 'Download'}
+        </button>
+      </li>)}
+    </ul>
+  }
+
   return <section className="panel finding-attachments" aria-labelledby="evidence-heading">
     <h2 id="evidence-heading"><Icon name="paperclip" size={16} />Evidence</h2>
-    {loading ? <p className="empty-state" role="status">Loading evidence...</p>
-      : error ? <div className="notice notice-error" role="alert">
-        <p>{error}</p><button type="button" onClick={onRetry}>Retry</button>
-      </div>
-        : attachments.length === 0 ? <p className="attachments-empty">No evidence attached yet.</p>
-          : <ul className="attachment-list">
-            {attachments.map(attachment => <li key={attachment.id}>
-              <div className="attachment-meta">
-                <span className="attachment-name">{attachment.fileName}</span>
-                <span className="attachment-details">
-                  {formatBytes(attachment.sizeBytes ?? 0)} · {attachment.uploadedByName ?? 'Unknown user'}
-                  {attachment.createdAt && <> · {isoToDay(attachment.createdAt)}</>}
-                </span>
-                <span className="attachment-hash" title="SHA-256 of the stored file">
-                  SHA-256 {attachment.sha256?.slice(0, 12)}…
-                </span>
-              </div>
-              <button type="button" className="attachment-download" disabled={downloading === attachment.id}
-                aria-label={`Download ${attachment.fileName}`} onClick={() => download(attachment)}>
-                <Icon name="download" size={16} />{downloading === attachment.id ? 'Downloading...' : 'Download'}
-              </button>
-            </li>)}
-          </ul>}
+    {list()}
     {downloadError && <div className="notice notice-error" role="alert"><p>{downloadError}</p></div>}
     {canUpload && <UploadForm findingId={findingId} onUploaded={onUploaded} />}
   </section>
@@ -141,7 +145,7 @@ function UploadForm({ findingId, onUploaded }: Pick<ViewProps, 'findingId' | 'on
       onChange={event => choose(event.target.files?.[0] ?? null)} />
     {error
       ? <p className="field-error" id="attachment-error" role="alert">{error}</p>
-      : <p className="field-hint" id="attachment-hint">{describeExtensions()}.</p>}
+      : <p className="field-hint" id="attachment-hint">{allowedFileTypes}.</p>}
     {uploaded && <p className="notice notice-success" role="status"><Icon name="check" />{uploaded}</p>}
     <button className="button-primary" type="submit" disabled={uploading || !file || !!error}>
       {uploading ? 'Uploading...' : 'Upload'}

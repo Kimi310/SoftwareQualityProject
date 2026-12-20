@@ -1,4 +1,5 @@
 import { api, ApiError } from '../api/client'
+import { requestToken as fetchRequestToken } from '../api/csrf'
 import type { components } from '../api/schema'
 
 export type CurrentUser = components['schemas']['CurrentUserResponse']
@@ -19,15 +20,14 @@ export async function loadSession(signal?: AbortSignal): Promise<CurrentUser | n
 }
 
 export async function signOut() {
-  const { data } = await api.GET('/auth/csrf', { signal: AbortSignal.timeout(10000) })
-  if (!data) throw new Error('The API returned no logout verification token.')
+  const requestToken = await fetchRequestToken()
   const form = document.createElement('form')
   form.method = 'POST'
   form.action = authUrl('/auth/logout')
   const token = document.createElement('input')
   token.type = 'hidden'
   token.name = '__RequestVerificationToken'
-  token.value = data.requestToken
+  token.value = requestToken
   form.append(token)
   document.body.append(form)
   form.submit()

@@ -519,8 +519,7 @@ public sealed class FindingTests
             Task.FromResult<IReadOnlyList<FindingAssignee>>(Assignees);
 
         public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new FindingSummaryStats(
-                new Dictionary<string, int>(), new Dictionary<string, int>(), 0, 0));
+            Task.FromResult(FindingSummaryStats.Empty);
 
         public FindingDetail? Detail { get; set; }
         public FindingAssignmentOutcome AssignmentOutcome { get; set; } = FindingAssignmentOutcome.Updated;

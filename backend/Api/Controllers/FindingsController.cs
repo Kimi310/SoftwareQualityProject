@@ -30,7 +30,7 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingSummary>> Create(
         [FromBody] CreateFindingRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding creation") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding creation") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -104,7 +104,7 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingDetail>> UpdateAssignment(
         int id, [FromBody] UpdateFindingAssignmentRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding assignment") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding assignment") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -151,7 +151,7 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingDetail>> UpdateStatus(
         int id, [FromBody] UpdateFindingStatusRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding status change") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding status change") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -174,7 +174,7 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingDetail>> UpdateDetails(
         int id, [FromBody] UpdateFindingDetailsRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding edit") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding edit") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -208,20 +208,6 @@ public sealed class FindingsController(
                     title: "The finding was changed by someone else. Reload it and try again.");
             default:
                 throw new InvalidOperationException($"Unexpected outcome {result.Outcome}.");
-        }
-    }
-
-    private async Task<ActionResult?> ValidateCsrfAsync(string operation)
-    {
-        try
-        {
-            await antiforgery.ValidateRequestAsync(HttpContext);
-            return null;
-        }
-        catch (AntiforgeryValidationException exception)
-        {
-            logger.LogWarning(exception, "{Operation} rejected because CSRF validation failed.", operation);
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid CSRF token.");
         }
     }
 }

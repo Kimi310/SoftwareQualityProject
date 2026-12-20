@@ -2,8 +2,9 @@ import type { FetchOptions } from 'openapi-fetch'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
 import type { operations } from '../api/schema'
+import { canUploadAttachment } from './findings'
 import {
-  canUploadAttachment, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
+  downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
   precheckAttachment, uploadAttachment, uploadErrorMessage,
 } from './attachments'
 

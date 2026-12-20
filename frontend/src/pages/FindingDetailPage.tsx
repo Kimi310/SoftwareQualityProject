@@ -6,10 +6,9 @@ import { canReadAuditTrail } from '../audit/permissions'
 import { FindingAttachments } from '../components/FindingAttachments'
 import { DetailsForm, StatusForm } from '../components/FindingChangeForms'
 import { Icon } from '../components/Icon'
-import { canUploadAttachment } from '../findings/attachments'
 import {
-  canAcceptRisk, canAssignFinding, canChangeFinding, canViewFindings, earliestDueDay, findingReference, getFinding, isoToDay, loadAssignableUsers,
-  updateAssignment, type AssignableUser, type FindingDetail,
+  canAcceptRisk, canAssignFinding, canChangeFinding, canUploadAttachment, canViewFindings, earliestDueDay,
+  findingReference, getFinding, isoToDay, loadAssignableUsers, updateAssignment, type AssignableUser, type FindingDetail,
 } from '../findings/findings'
 import { saveErrors, type AssignmentErrors as FormErrors } from '../findings/assignmentErrors'
 import './FindingDetailPage.css'
@@ -224,7 +223,9 @@ function AssignmentForm({ finding, users, onSaved, onReload }: AssignmentProps) 
       onChange={event => setDueDay(event.target.value)} />
     {errors.dueAt
       ? <p className="field-error" id="due-date-error">{errors.dueAt}</p>
-      : <p className="field-hint" id="due-date-hint">Due by the end of the chosen day, your local time.</p>}
+      : <p className="field-hint" id="due-date-hint">
+        {!finding.dueAt && 'No due date yet. '}Due by the end of the chosen day, your local time.
+      </p>}
 
     {errors.form && <div className="notice notice-error" role="alert">
       <p>{errors.form}</p>

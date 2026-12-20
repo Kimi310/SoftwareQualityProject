@@ -48,7 +48,7 @@ public sealed class FindingAttachmentsController(
     public async Task<ActionResult<FindingAttachmentSummary>> Upload(
         int findingId, IFormFile file, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync() is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Attachment upload") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -122,8 +122,7 @@ public sealed class FindingAttachmentsController(
             user.Id, attachmentId, findingId);
 
         // Always a download, never rendered: if the file is opened in a tab anyway, nothing in it may run
-        // or be re-interpreted as another type (ASVS 12.5.2, 14.4.2-14.4.4).
-        Response.Headers.XContentTypeOptions = "nosniff";
+        // (ASVS 12.5.2, 14.4.2-14.4.4). X-Content-Type-Options: nosniff is already set on every response in Program.cs.
         Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
         return File(file.Content, file.ContentType, file.FileName);
     }
@@ -134,18 +133,4 @@ public sealed class FindingAttachmentsController(
     private ObjectResult TooLarge(AttachmentOptions limits) =>
         Problem(statusCode: StatusCodes.Status413PayloadTooLarge, title: "The file is too large.",
             detail: $"Files can be at most {limits.MaxFileSizeBytes / (1024 * 1024)} MB.");
-
-    private async Task<ActionResult?> ValidateCsrfAsync()
-    {
-        try
-        {
-            await antiforgery.ValidateRequestAsync(HttpContext);
-            return null;
-        }
-        catch (AntiforgeryValidationException exception)
-        {
-            logger.LogWarning(exception, "Attachment upload rejected because CSRF validation failed.");
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid CSRF token.");
-        }
-    }
 }

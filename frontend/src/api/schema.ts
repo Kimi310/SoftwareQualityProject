@@ -383,10 +383,29 @@ export interface components {
             byStatus?: {
                 [key: string]: number;
             } | null;
+            allByStatus?: {
+                [key: string]: number;
+            } | null;
             /** Format: int32 */
-            overdueCount?: number;
+            total?: number;
             /** Format: int32 */
             totalOpen?: number;
+            sla?: components["schemas"]["SlaSummary"];
+            overdueBySeverity?: {
+                [key: string]: number;
+            } | null;
+            mostOverdue?: components["schemas"]["OverdueFinding"][] | null;
+            /** Format: int32 */
+            readonly overdueCount?: number;
+        };
+        OverdueFinding: {
+            /** Format: int32 */
+            id?: number;
+            title?: string | null;
+            severity?: string | null;
+            /** Format: date-time */
+            dueAt?: string;
+            assignedToName?: string | null;
         };
         ProblemDetails: {
             type?: string | null;
@@ -405,6 +424,16 @@ export interface components {
             severity: string;
             /** Format: email */
             reporterEmail: string;
+        };
+        SlaSummary: {
+            /** Format: int32 */
+            onTrack?: number;
+            /** Format: int32 */
+            overdue?: number;
+            /** Format: int32 */
+            noDueDate?: number;
+            /** Format: int32 */
+            compliancePercent?: number | null;
         };
         UpdateFindingAssignmentRequest: {
             /** Format: int32 */
@@ -912,6 +941,7 @@ export interface operations {
                 asset?: string;
                 q?: string;
                 open?: boolean;
+                overdue?: boolean;
             };
             header?: never;
             path?: never;

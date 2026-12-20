@@ -1,4 +1,5 @@
 import { api, ApiError } from '../api/client'
+import { requestToken } from '../api/csrf'
 import type { components } from '../api/schema'
 
 export type FindingAttachment = components['schemas']['FindingAttachmentSummary']
@@ -9,29 +10,31 @@ export type FindingAttachment = components['schemas']['FindingAttachmentSummary'
  */
 export const attachmentExtensions = ['.png', '.jpg', '.jpeg', '.pdf', '.txt', '.log', '.csv', '.json', '.sarif', '.xml', '.nessus'] as const
 
-/** FIND attachments: analysts, developers and PMs add evidence (UpdateFinding policy); auditors only read it. */
-export function canUploadAttachment(role?: string | null) {
-  return role === 'analyst' || role === 'developer' || role === 'pm'
-}
+export const allowedFileTypes = 'PNG, JPEG, PDF or text scan output (.txt, .log, .csv, .json, .sarif, .xml, .nessus)'
 
 /** A reason to refuse the file before uploading it, or undefined if it looks acceptable. */
 export function precheckAttachment(file: Pick<File, 'name' | 'size'>): string | undefined {
   const dot = file.name.lastIndexOf('.')
   const extension = dot >= 0 ? file.name.slice(dot).toLowerCase() : ''
   if (!(attachmentExtensions as readonly string[]).includes(extension))
-    return `This file type is not allowed. Attach ${describeExtensions()}.`
+    return `This file type is not allowed. Attach ${allowedFileTypes}.`
   if (file.size === 0) return 'The file is empty.'
   return undefined
 }
 
-export function describeExtensions() {
-  return 'PNG, JPEG, PDF or text scan output (.txt, .log, .csv, .json, .sarif, .xml, .nessus)'
+/** "512 B", "1.5 KB", "3 MB": one decimal, dropped when it is zero. */
+export function formatBytes(bytes: number) {
+  const oneDecimal = (value: number) => value.toFixed(1).replace(/\.0$/, '')
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${oneDecimal(bytes / 1024)} KB`
+  return `${oneDecimal(bytes / (1024 * 1024))} MB`
 }
 
-export function formatBytes(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1).replace(/\.0$/, '')} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} MB`
+/** A long hash cut to its start, for display; the full value goes in a tooltip. */
+export function shortHash(value: string | null | undefined, length = 12) {
+  if (!value) return ''
+  const bare = value.replace(/^sha256:/, '')
+  return bare.length > length ? `${bare.slice(0, length)}…` : bare
 }
 
 export async function loadAttachments(findingId: number, signal?: AbortSignal) {
@@ -41,9 +44,7 @@ export async function loadAttachments(findingId: number, signal?: AbortSignal) {
 }
 
 export async function uploadAttachment(findingId: number, file: File) {
-  const { data: csrf } = await api.GET('/auth/csrf', { signal: AbortSignal.timeout(10000) })
-  if (!csrf) throw new Error('The API returned no request verification token.')
-
+  const token = await requestToken()
   const { data } = await api.POST('/findings/{findingId}/attachments', {
     params: { path: { findingId } },
     // OpenAPI represents binary fields as strings. Serialize the named file with its actual bytes.
@@ -53,7 +54,7 @@ export async function uploadAttachment(findingId: number, file: File) {
       form.append('file', file, body?.file ?? file.name)
       return form
     },
-    headers: { 'X-CSRF-TOKEN': csrf.requestToken },
+    headers: { 'X-CSRF-TOKEN': token },
     signal: AbortSignal.timeout(60000),
   })
   if (!data) throw new Error('The API returned no stored attachment.')

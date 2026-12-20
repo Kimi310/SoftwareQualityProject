@@ -71,6 +71,11 @@ export function FindingFilterBar({ filters, assignees, disabled = false, onChang
         onChange={event => set('open', event.target.checked)} />
       <span>Open only</span>
     </label>
+    <label className="filter-check">
+      <input type="checkbox" checked={!!filters.overdue} disabled={disabled}
+        onChange={event => set('overdue', event.target.checked)} />
+      <span>Overdue only</span>
+    </label>
     <div className="filter-actions">
       <button type="submit" disabled={disabled}>Search</button>
       {hasFilters(filters) && <button type="button" className="button-quiet" disabled={disabled}

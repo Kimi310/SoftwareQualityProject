@@ -49,6 +49,7 @@ public sealed class AuditRepository(AppDbContext database) : IAuditRepository
                 e.ActorUserId, e.ActorName, e.ActorRole, e.Action, e.Details, e.OccurredAt, e.TraceId))
             .AsAsyncEnumerable();
 
+        // Honours the token passed here, whether or not the caller also uses WithCancellation.
         await foreach (var row in rows.WithCancellation(cancellationToken))
             yield return row;
     }

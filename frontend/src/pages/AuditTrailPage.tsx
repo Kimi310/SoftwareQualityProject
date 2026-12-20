@@ -2,15 +2,26 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import {
-  auditActions, auditFiltersFromParams, auditFiltersToParams, auditPageFromParams, describeActor, describeEvent,
-  formatBytes, hasAuditFilters, isAuditAction, loadAuditEvents, parseFindingReference, shortHash, verifyAuditTrail,
+  auditActions, auditFiltersFromParams, auditFiltersToParams, auditPageSize, describeActor, describeEvent,
+  hasAuditFilters, isAuditAction, loadAuditEvents, parseFindingReference, verifyAuditTrail,
   type AuditEvent, type AuditFilters, type AuditIntegrity, type EventPart,
 } from '../audit/auditTrail'
 import { useAuth } from '../auth/context'
 import { Icon } from '../components/Icon'
-import { findingReference } from '../findings/findings'
+import { formatBytes, shortHash } from '../findings/attachments'
+import { findingReference, maxPage, pageFromParams } from '../findings/findings'
 import './AuditTrailPage.css'
 import './FindingsPage.css'
+
+function loadErrorMessage(failure: unknown) {
+  const status = failure instanceof ApiError ? failure.status : undefined
+  switch (status) {
+    case 400: return 'Some filters are not valid. Clear them and try again.'
+    case 401: return 'Your session has expired. Please sign in again.'
+    case 403: return 'You do not have permission to read the audit trail, or your account is inactive.'
+    default: return 'Could not load the audit trail. Please try again.'
+  }
+}
 
 /** AUDIT-02: the audit trail, for PMs and auditors. Reached only through RequireRole in the router. */
 export default function AuditTrailPage() {
@@ -20,7 +31,7 @@ export default function AuditTrailPage() {
   const query = searchParams.toString()
   const { page, filters } = useMemo(() => {
     const params = new URLSearchParams(query)
-    return { page: auditPageFromParams(params), filters: auditFiltersFromParams(params) }
+    return { page: pageFromParams(params), filters: auditFiltersFromParams(params) }
   }, [query])
   const filtered = hasAuditFilters(filters)
   const [events, setEvents] = useState<AuditEvent[]>([])
@@ -28,6 +39,7 @@ export default function AuditTrailPage() {
   const [error, setError] = useState('')
   const [version, setVersion] = useState(0)
 
+  // Reloads when the URL (page/filters) changes, on Retry (version) and when the signed-in user or role changes.
   useEffect(() => {
     const controller = new AbortController()
     loadAuditEvents(role, page, filters, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]))
@@ -39,13 +51,7 @@ export default function AuditTrailPage() {
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return
-        setError(failure instanceof ApiError && failure.status === 400
-          ? 'Some filters are not valid. Clear them and try again.'
-          : failure instanceof ApiError && failure.status === 401
-            ? 'Your session has expired. Please sign in again.'
-            : failure instanceof ApiError && failure.status === 403
-              ? 'You do not have permission to read the audit trail, or your account is inactive.'
-              : 'Could not load the audit trail. Please try again.')
+        setError(loadErrorMessage(failure))
         setLoading(false)
       })
     return () => controller.abort()
@@ -82,27 +88,36 @@ export default function AuditTrailPage() {
           Show everyone
         </button>
       </p>}
-      {loading ? <p className="empty-state" role="status">Loading audit events...</p>
-        : error ? <div className="notice notice-error register-error" role="alert">
-          <p>{error}</p>
-          {filtered && <button type="button" onClick={() => show({})}>Clear filters</button>}
-          <button type="button" onClick={() => show(filters, page)}>Retry</button>
-        </div>
-          : <>
-            {events.length === 0 ? <div className="empty-state">
-              <Icon name="history" size={36} />
-              <h2>{filtered ? 'No events match these filters' : 'No events on this page'}</h2>
-              {filtered && <button type="button" onClick={() => show({})}>Clear filters</button>}
-            </div> : <AuditTable events={events} onActor={actor => show({ ...filters, actor })} />}
-            <nav className="findings-pagination" aria-label="Audit trail pages">
-              <button type="button" disabled={page === 1} onClick={() => show(filters, page - 1)}>Previous</button>
-              <span>Page {page}</span>
-              <button type="button" disabled={events.length < 50 || page >= 1000000}
-                onClick={() => show(filters, page + 1)}>Next</button>
-            </nav>
-          </>}
+      {eventsBody()}
     </section>
   </section>
+
+  function eventsBody() {
+    const clearButton = filtered && <button type="button" onClick={() => show({})}>Clear filters</button>
+    if (loading) return <p className="empty-state" role="status">Loading audit events...</p>
+    if (error) return <div className="notice notice-error register-error" role="alert">
+      <p>{error}</p>
+      {clearButton}
+      <button type="button" onClick={() => show(filters, page)}>Retry</button>
+    </div>
+
+    // The API returns no total, so a full page is the only hint that there may be a next one.
+    const mayHaveNextPage = events.length >= auditPageSize && page < maxPage
+    return <>
+      {events.length === 0
+        ? <div className="empty-state">
+          <Icon name="history" size={36} />
+          <h2>{filtered ? 'No events match these filters' : 'No events on this page'}</h2>
+          {clearButton}
+        </div>
+        : <AuditTable events={events} onActor={actor => show({ ...filters, actor })} />}
+      <nav className="findings-pagination" aria-label="Audit trail pages">
+        <button type="button" disabled={page === 1} onClick={() => show(filters, page - 1)}>Previous</button>
+        <span>Page {page}</span>
+        <button type="button" disabled={!mayHaveNextPage} onClick={() => show(filters, page + 1)}>Next</button>
+      </nav>
+    </>
+  }
 }
 
 export function AuditTable({ events, onActor }: { events: AuditEvent[]; onActor: (userId: number) => void }) {
@@ -144,14 +159,14 @@ function EventDetails({ parts }: { parts: EventPart[] }) {
   return <ul className="audit-details">{parts.map((part, index) => <li key={index}>{renderPart(part)}</li>)}</ul>
 }
 
-function value(text: string | undefined, empty = 'none') {
-  return text === undefined || text === '' ? <span className="muted">{empty}</span> : <strong>{text}</strong>
+function FieldValue({ text }: { text: string | undefined }) {
+  return text ? <strong>{text}</strong> : <span className="muted">none</span>
 }
 
 function renderPart(part: EventPart) {
   switch (part.kind) {
     case 'change':
-      return <>{part.field}: {value(part.from)} → {value(part.to)}</>
+      return <>{part.field}: <FieldValue text={part.from} /> → <FieldValue text={part.to} /></>
     case 'hashed':
       return <>{part.field} changed{' '}
         <code title={`Before: ${part.from ?? 'none'}\nAfter: ${part.to ?? 'none'}`}>
@@ -179,10 +194,12 @@ function AuditFilterBar({ filters, disabled, onChange }: {
   const [from, setFrom] = useState(filters.from ?? '')
   const [to, setTo] = useState(filters.to ?? '')
   const [problem, setProblem] = useState('')
+  const [findingInvalid, setFindingInvalid] = useState(false)
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const findingId = finding.trim() ? parseFindingReference(finding) : undefined
+    setFindingInvalid(finding.trim() !== '' && findingId === undefined)
     if (finding.trim() && findingId === undefined) return setProblem('Enter a finding number, such as FND-0044.')
     if (from && to && from > to) return setProblem('The start date must not be after the end date.')
     setProblem('')
@@ -195,7 +212,7 @@ function AuditFilterBar({ filters, disabled, onChange }: {
   return <form className="finding-filters audit-filters" onSubmit={submit} role="search" aria-label="Filter audit events">
     <label><span>Finding</span>
       <input type="search" value={finding} placeholder="FND-0044" maxLength={20} disabled={disabled}
-        aria-invalid={problem.startsWith('Enter')} onChange={event => setFinding(event.target.value)} />
+        aria-invalid={findingInvalid} onChange={event => setFinding(event.target.value)} />
     </label>
     <label><span>Action</span>
       <select value={action} disabled={disabled} onChange={event => setAction(event.target.value)}>

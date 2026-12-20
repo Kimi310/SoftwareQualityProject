@@ -36,7 +36,7 @@ public static class AuditChain
             row.ActorRole,
             row.Action,
             row.Details,
-            DateTime.SpecifyKind(row.OccurredAt, DateTimeKind.Utc).ToUniversalTime()
+            DateTime.SpecifyKind(row.OccurredAt, DateTimeKind.Utc)
                 .ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", CultureInfo.InvariantCulture),
             row.TraceId
         ];
@@ -60,15 +60,17 @@ public static class AuditChain
 
         await foreach (var row in rows.WithCancellation(cancellationToken))
         {
+            // Everything before this row checked out; report the break at this row.
+            AuditIntegrityReport Broken(string problem) =>
+                new(Intact: false, EventCount: expectedSeq - 1, HeadHash: previousHash, FirstBrokenSeq: row.ChainSeq,
+                    Problem: problem);
+
             if (row.ChainSeq != expectedSeq)
-                return Broken(expectedSeq - 1, previousHash, row.ChainSeq,
-                    $"Expected event {expectedSeq} but found {row.ChainSeq}: events are missing or reordered.");
+                return Broken($"Expected event {expectedSeq} but found {row.ChainSeq}: events are missing or reordered.");
             if (!string.Equals(row.PrevHash, previousHash, StringComparison.Ordinal))
-                return Broken(expectedSeq - 1, previousHash, row.ChainSeq,
-                    "The event does not point at the previous event's hash.");
+                return Broken("The event does not point at the previous event's hash.");
             if (!string.Equals(Hash(row), row.RowHash, StringComparison.Ordinal))
-                return Broken(expectedSeq - 1, previousHash, row.ChainSeq,
-                    "The event's content does not match its stored hash: it was changed after it was written.");
+                return Broken("The event's content does not match its stored hash: it was changed after it was written.");
 
             previousHash = row.RowHash;
             expectedSeq++;
@@ -76,7 +78,4 @@ public static class AuditChain
 
         return new AuditIntegrityReport(true, expectedSeq - 1, previousHash, null, null);
     }
-
-    private static AuditIntegrityReport Broken(long verified, string? head, long seq, string problem) =>
-        new(false, verified, head, seq, problem);
 }
