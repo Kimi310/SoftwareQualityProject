@@ -21,8 +21,7 @@ export function FindingDetailPage() {
     <Icon name="lock" />You do not have permission to view findings.
   </div>
 
-  const viewer = session.user
-  return <FindingWorkspace key={`${id}:${viewer.id}:${viewer.role}`} findingId={Number(id)} viewer={viewer} />
+  return <FindingWorkspace key={id} findingId={Number(id)} viewer={session.user} />
 }
 
 function FindingWorkspace({ findingId, viewer }: { findingId: number; viewer: CurrentUser }) {

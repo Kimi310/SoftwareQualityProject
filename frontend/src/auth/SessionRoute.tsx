@@ -11,5 +11,5 @@ export function SessionRoute({ access }: { access: 'authenticated' | 'anonymous'
     <SignOutButton />
   </div>
   if (session.status !== access) return <Navigate to={session.status === 'anonymous' ? '/login' : '/'} replace />
-  return <Outlet />
+  return <Outlet key={session.user && `${session.user.id}:${session.user.role}`} />
 }
