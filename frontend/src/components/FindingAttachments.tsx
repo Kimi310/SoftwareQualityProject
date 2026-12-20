@@ -141,7 +141,7 @@ function UploadForm({ findingId, onUploaded }: Pick<ViewProps, 'findingId' | 'on
       onChange={event => choose(event.target.files?.[0] ?? null)} />
     {error
       ? <p className="field-error" id="attachment-error" role="alert">{error}</p>
-      : <p className="field-hint" id="attachment-hint">{describeExtensions()}, up to 10 MB.</p>}
+      : <p className="field-hint" id="attachment-hint">{describeExtensions()}.</p>}
     {uploaded && <p className="notice notice-success" role="status"><Icon name="check" />{uploaded}</p>}
     <button className="button-primary" type="submit" disabled={uploading || !file || !!error}>
       {uploading ? 'Uploading...' : 'Upload'}

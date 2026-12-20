@@ -3,6 +3,7 @@ using System.Text.Json;
 using Database.Entities;
 using Database.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Service.Audit;
 using Service.Dto;
 
@@ -13,6 +14,51 @@ namespace Api.Tests;
 public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
 {
     private static readonly DateTimeOffset Now = new(2027, 1, 10, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task MetadataUpgradePreservesEmptyAndNonemptyEvidence()
+    {
+        // Use a separate database so the shared fixture never needs to migrate backwards.
+        var connection = new NpgsqlConnectionStringBuilder(postgres.ConnectionString)
+        {
+            Database = $"upgrade_{Guid.NewGuid():N}"
+        };
+        await using var database = new Database.AppDbContext(new DbContextOptionsBuilder<Database.AppDbContext>()
+            .UseNpgsql(connection.ConnectionString).Options);
+        await database.Database.MigrateAsync("20261209133333_FindingAssignmentConstraints");
+        await database.Database.ExecuteSqlRawAsync("""
+            INSERT INTO users (id, oidc_issuer, oidc_subject, display_name, role)
+                VALUES (1, 'issuer', 'subject', 'Ada', 'analyst');
+            INSERT INTO assets (id, name) VALUES (1, 'Website');
+            INSERT INTO findings (id, title, description, asset_id, severity, discovery_date, source)
+                VALUES (7, 'Evidence', 'Description', 1, 'high', CURRENT_DATE, 'manual');
+            INSERT INTO finding_attachments (id, finding_id, file_name, content_type, content, uploaded_by_user_id, created_at)
+                VALUES (11, 7, 'empty.txt', 'text/plain', ''::bytea, 1, '2027-01-10 09:00:00+00'),
+                       (12, 7, 'scan.bin', NULL, decode('00ff', 'hex'), NULL, NULL);
+            """);
+
+        await database.Database.MigrateAsync("20261209165642_FindingAttachmentMetadata");
+
+        var rows = await database.FindingAttachments.OrderBy(a => a.Id).ToListAsync();
+        Assert.Equal(2, rows.Count);
+        var empty = rows[0];
+        Assert.Equal(11, empty.Id);
+        Assert.Equal(7, empty.FindingId);
+        Assert.Equal("empty.txt", empty.FileName);
+        Assert.Equal("text/plain", empty.ContentType);
+        Assert.Equal(1, empty.UploadedByUserId);
+        Assert.Equal(Now.UtcDateTime, empty.CreatedAt);
+        Assert.Empty(empty.Content);
+        Assert.Equal(0, empty.SizeBytes);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Array.Empty<byte>())), empty.Sha256);
+        var scan = rows[1];
+        Assert.Equal(12, scan.Id);
+        Assert.Equal("application/octet-stream", scan.ContentType);
+        Assert.NotEqual(default, scan.CreatedAt);
+        Assert.Equal(new byte[] { 0, 255 }, scan.Content);
+        Assert.Equal(2, scan.SizeBytes);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(scan.Content)), scan.Sha256);
+    }
 
     [Fact]
     public async Task UploadsAreStoredWithTheirFindingHashAndAuditRow()

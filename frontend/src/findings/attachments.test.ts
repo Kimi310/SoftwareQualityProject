@@ -1,7 +1,9 @@
+import type { FetchOptions } from 'openapi-fetch'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '../api/client'
+import type { operations } from '../api/schema'
 import {
-  canUploadAttachment, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments, maxAttachmentBytes,
+  canUploadAttachment, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
   precheckAttachment, uploadAttachment, uploadErrorMessage,
 } from './attachments'
 
@@ -38,10 +40,9 @@ describe('attachment pre-check', () => {
     expect(precheckAttachment({ name, size: 100 })).toMatch(/not allowed/)
   })
 
-  it('refuses empty and oversize files', () => {
+  it('refuses empty files but leaves the configured upper limit to the API', () => {
     expect(precheckAttachment({ name: 'a.txt', size: 0 })).toMatch(/empty/)
-    expect(precheckAttachment({ name: 'a.txt', size: maxAttachmentBytes })).toBeUndefined()
-    expect(precheckAttachment({ name: 'a.txt', size: maxAttachmentBytes + 1 })).toMatch(/too large.*10 MB/)
+    expect(precheckAttachment({ name: 'a.txt', size: 11 * 1024 * 1024 })).toBeUndefined()
   })
 
   it('formats sizes', () => {
@@ -66,15 +67,17 @@ describe('attachment requests', () => {
     const file = new File(['Nmap report'], 'scan.txt', { type: 'text/plain' })
 
     expect(await uploadAttachment(7, file)).toEqual(stored)
-    const [path, options] = vi.mocked(api.POST).mock.calls[0] as unknown as [string, {
-      params: unknown, body: FormData, headers: Record<string, string>, bodySerializer: (body: unknown) => unknown
-    }]
+    const [path, options]: [string, FetchOptions<operations['UploadFindingAttachment']>] =
+      vi.mocked(api.POST).mock.calls[0]
     expect(path).toBe('/findings/{findingId}/attachments')
     expect(options.params).toEqual({ path: { findingId: 7 } })
     expect(options.headers).toEqual({ 'X-CSRF-TOKEN': 'csrf' })
-    expect(options.body).toBeInstanceOf(FormData)
-    expect((options.body.get('file') as File).name).toBe('scan.txt')
-    expect(options.bodySerializer(options.body)).toBe(options.body)
+    const form = options.bodySerializer?.(options.body)
+    expect.assert(form instanceof FormData)
+    const part = form.get('file')
+    expect.assert(part instanceof File)
+    expect(part.name).toBe('scan.txt')
+    expect(await part.text()).toBe('Nmap report')
   })
 
   it('does not upload when the CSRF token cannot be fetched', async () => {
@@ -109,7 +112,7 @@ describe('attachment requests', () => {
 
 describe('attachment error messages', () => {
   it.each([
-    [413, { title: 'The file is too large.', detail: 'Files can be at most 10 MB.' }, 'Files can be at most 10 MB.'],
+    [413, { title: 'The file is too large.', detail: 'Files can be at most 3 MB.' }, 'Files can be at most 3 MB.'],
     [415, { title: 'The file content does not match its type.', detail: 'Bytes differ.' },
       'The file content does not match its type. Bytes differ.'],
     [400, { title: 'Invalid CSRF token.' }, 'Your session needs refreshing. Reload the page and try again.'],
