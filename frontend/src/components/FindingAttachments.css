@@ -1,0 +1,32 @@
+.finding-attachments { padding: 26px 28px; margin-top: 24px; }
+.finding-attachments h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; letter-spacing: 0; margin: 0 0 14px; }
+.attachments-empty { margin: 0; color: var(--muted); font-size: 14px; }
+
+.attachment-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.attachment-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border, #e4e4e4);
+}
+.attachment-list li:first-child { border-top: 0; padding-top: 0; }
+.attachment-meta { display: grid; gap: 2px; min-width: 0; }
+.attachment-name { color: var(--text-h); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.attachment-details, .attachment-hash { color: var(--muted); font-size: 12px; }
+.attachment-hash { font-family: var(--mono, ui-monospace, monospace); }
+.attachment-download { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.attachment-upload { display: grid; gap: 6px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border, #e4e4e4); }
+.attachment-upload label { font-size: 12px; font-weight: 600; color: var(--text-h); }
+.attachment-upload input[type="file"] { font: 14px/1.4 var(--sans); color: var(--text-h); }
+.attachment-upload .field-error { margin: 0; color: var(--danger); font-size: 12px; }
+.attachment-upload .field-hint { margin: 0; color: var(--muted); font-size: 12px; }
+.attachment-upload .notice { margin: 8px 0 0; }
+.attachment-upload > button { margin-top: 12px; justify-self: start; }
+
+@media (max-width: 800px) {
+  .finding-attachments { padding: 22px 20px; }
+  .attachment-list li { flex-direction: column; align-items: flex-start; }
+}

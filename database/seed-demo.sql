@@ -1,8 +1,8 @@
 -- LOCAL DEMO DATA ONLY. Never run against a shared or production database.
 --
 -- Fills the local database with demo users and findings covering every case on the findings list and
--- detail page: each severity and status, assigned and unassigned, overdue, due later, no due date, and
--- closed findings whose due date has passed (which must NOT show as overdue).
+-- detail page: each severity and status, assigned and unassigned, overdue, due later, no due date,
+-- closed findings whose due date has passed (which must NOT show as overdue), and evidence attachments.
 --
 -- Run it (again) at any time; it first removes the demo rows it created before:
 --   Get-Content database/seed-demo.sql | docker compose exec -T database sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
@@ -11,6 +11,10 @@
 -- Keycloak (test-analyst, test-developer, test-pm, test-auditor) are added on their first sign-in.
 
 BEGIN;
+
+-- The audit trail is append-only. Only the table owner, in a transaction that sets this, may remove the old demo
+-- events; the chain is rebuilt at the end. The API's own database account can never do this.
+SET LOCAL vms.audit_maintenance = 'on';
 
 -- Remove earlier demo data. Demo findings are the ones reported by demo users.
 DELETE FROM finding_audit_events WHERE finding_id IN (
@@ -25,7 +29,8 @@ DELETE FROM findings WHERE reported_by_user_id IN (SELECT id FROM users WHERE oi
 -- Real findings may have been assigned to demo users while trying things out.
 UPDATE findings SET assigned_to_user_id = NULL
     WHERE assigned_to_user_id IN (SELECT id FROM users WHERE oidc_issuer = 'demo-seed');
-UPDATE finding_audit_events SET actor_user_id = NULL
+-- Demo users can't sign in, so any event they are the actor of is demo data too.
+DELETE FROM finding_audit_events
     WHERE actor_user_id IN (SELECT id FROM users WHERE oidc_issuer = 'demo-seed');
 DELETE FROM users WHERE oidc_issuer = 'demo-seed';
 
@@ -93,6 +98,77 @@ SELECT d.title, d.description,
        now()
 FROM demo_findings d
 ORDER BY d.discovered_days_ago DESC;
+
+-- Two pieces of evidence on the SQL injection finding: a scan excerpt and a 1x1 PNG "screenshot".
+-- Size and SHA-256 are computed from the bytes, the same way the API stores them.
+INSERT INTO finding_attachments (finding_id, file_name, content_type, content, size_bytes, sha256,
+                                 uploaded_by_user_id, created_at)
+SELECT f.id, e.file_name, e.content_type, e.content, octet_length(e.content), encode(sha256(e.content), 'hex'),
+       (SELECT id FROM users WHERE oidc_issuer = 'demo-seed' AND oidc_subject = 'demo-analyst'),
+       now() - make_interval(days => e.days_ago)
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+CROSS JOIN (VALUES
+    ('sqlmap-login.txt', 'text/plain; charset=utf-8',
+     convert_to('sqlmap identified the following injection point(s):' || chr(10)
+                || 'Parameter: username (POST)' || chr(10)
+                || '    Type: boolean-based blind' || chr(10)
+                || '    Payload: username=admin'' AND 1=1-- -&password=x' || chr(10), 'UTF8'), 2),
+    ('login-error.png', 'image/png',
+     decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'), 1)
+) AS e(file_name, content_type, content, days_ago)
+WHERE f.title = 'SQL injection in login form';
+
+-- Audit events for the demo data: who created each finding, and who assigned the assigned ones.
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user', r.id, r.display_name, r.role, 'finding_created',
+       jsonb_build_object('finding', jsonb_build_object('title', f.title, 'severity', f.severity, 'asset', a.name)),
+       f.created_at
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN assets a ON a.id = f.asset_id
+ORDER BY f.created_at;
+
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user', pm.id, pm.display_name, pm.role, 'assignee_changed',
+       jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
+           'field', 'assignedToUserId', 'to', f.assigned_to_user_id::text))),
+       f.created_at + interval '2 hours'
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN users pm ON pm.oidc_issuer = 'demo-seed' AND pm.oidc_subject = 'demo-pm'
+WHERE f.assigned_to_user_id IS NOT NULL
+ORDER BY f.created_at;
+
+-- Demo findings past 'new' got there through a status change: by their assignee if they own it, otherwise by the
+-- demo PM (the only role that may accept a risk). Closing needs a reason (StatusChangeRules).
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user',
+       CASE WHEN pm_acts THEN pm.id ELSE owner.id END,
+       CASE WHEN pm_acts THEN pm.display_name ELSE owner.display_name END,
+       CASE WHEN pm_acts THEN pm.role ELSE owner.role END,
+       'status_changed',
+       jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
+           'field', 'status', 'from', 'new', 'to', f.status)))
+       || CASE WHEN f.status IN ('remediated', 'accepted risk')
+               THEN jsonb_build_object('reason', 'Demo: ' || CASE f.status
+                   WHEN 'remediated' THEN 'fix deployed and verified.'
+                   ELSE 'compensating control in place until the system is retired.' END)
+               ELSE '{}'::jsonb END,
+       f.created_at + interval '1 day'
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN users pm ON pm.oidc_issuer = 'demo-seed' AND pm.oidc_subject = 'demo-pm'
+LEFT JOIN users owner ON owner.id = f.assigned_to_user_id
+CROSS JOIN LATERAL (SELECT f.status = 'accepted risk' OR owner.id IS NULL AS pm_acts) who
+WHERE f.status <> 'new'
+ORDER BY f.created_at;
+
+-- Removing the old demo events above left gaps in the hash chain; re-chain everything (owner-only function).
+SELECT finding_audit_events_rebuild_chain() AS audit_events_chained;
 
 COMMIT;
 

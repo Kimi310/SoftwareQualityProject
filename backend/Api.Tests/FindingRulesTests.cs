@@ -7,6 +7,39 @@ public sealed class FindingRulesTests
     private static readonly DateTime Now = new(2026, 12, 9, 12, 0, 0, DateTimeKind.Utc);
 
     [Theory]
+    [InlineData(FindingStatuses.Remediated, -60, SlaState.Closed)]
+    [InlineData(FindingStatuses.AcceptedRisk, -60, SlaState.Closed)]
+    [InlineData(FindingStatuses.Remediated, null, SlaState.Closed)]
+    [InlineData(FindingStatuses.New, null, SlaState.NoDueDate)]
+    [InlineData(FindingStatuses.InProgress, null, SlaState.NoDueDate)]
+    [InlineData(FindingStatuses.Triaged, -1, SlaState.Overdue)]
+    [InlineData(FindingStatuses.New, 0, SlaState.OnTrack)]
+    [InlineData(FindingStatuses.InProgress, 60, SlaState.OnTrack)]
+    public void EveryFindingHasOneSlaState(string status, int? dueOffsetMinutes, SlaState expected) =>
+        Assert.Equal(expected, FindingRules.GetSlaState(
+            dueOffsetMinutes is { } offset ? Now.AddMinutes(offset) : null, status, Now));
+
+    [Fact]
+    public void OneTickPastTheDueDateIsOverdue()
+    {
+        Assert.Equal(SlaState.OnTrack, FindingRules.GetSlaState(Now, FindingStatuses.New, Now));
+        Assert.Equal(SlaState.Overdue, FindingRules.GetSlaState(Now, FindingStatuses.New, Now.AddTicks(1)));
+    }
+
+    [Theory]
+    [InlineData(3, 1, 75)]
+    [InlineData(199, 1, 99)]
+    [InlineData(1, 2, 33)]
+    [InlineData(5, 0, 100)]
+    [InlineData(0, 4, 0)]
+    public void ComplianceIsRoundedDown(int onTrack, int overdue, int expected) =>
+        Assert.Equal(expected, FindingRules.CompliancePercent(onTrack, overdue));
+
+    [Fact]
+    public void ComplianceIsUnknownWithoutDueDates() =>
+        Assert.Null(FindingRules.CompliancePercent(0, 0));
+
+    [Theory]
     [InlineData(FindingStatuses.New, -1, true)]
     [InlineData(FindingStatuses.Triaged, -1, true)]
     [InlineData(FindingStatuses.InProgress, -1, true)]

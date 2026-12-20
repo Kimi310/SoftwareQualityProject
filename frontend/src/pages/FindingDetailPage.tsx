@@ -2,10 +2,13 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useAuth } from '../auth/context'
+import { canReadAuditTrail } from '../audit/permissions'
+import { FindingAttachments } from '../components/FindingAttachments'
+import { DetailsForm, StatusForm } from '../components/FindingChangeForms'
 import { Icon } from '../components/Icon'
 import {
-  canAssignFinding, canViewFindings, earliestDueDay, findingReference, getFinding, isoToDay, loadAssignableUsers,
-  updateAssignment, type AssignableUser, type FindingDetail,
+  canAcceptRisk, canAssignFinding, canChangeFinding, canUploadAttachment, canViewFindings, earliestDueDay,
+  findingReference, getFinding, isoToDay, loadAssignableUsers, updateAssignment, type AssignableUser, type FindingDetail,
 } from '../findings/findings'
 import { saveErrors, type AssignmentErrors as FormErrors } from '../findings/assignmentErrors'
 import './FindingDetailPage.css'
@@ -18,12 +21,13 @@ export function FindingDetailPage() {
   const role = session.user?.role
   const canView = session.status === 'authenticated' && canViewFindings(role)
   const canAssign = canView && canAssignFinding(role)
+  const canUpload = canView && canUploadAttachment(role)
   const [finding, setFinding] = useState<FindingDetail | null>(null)
   const [users, setUsers] = useState<AssignableUser[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
-  const [saved, setSaved] = useState(false)
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     if (!canView || !validId) return
@@ -48,7 +52,7 @@ export function FindingDetailPage() {
   function reload() {
     setLoading(true)
     setError('')
-    setSaved(false)
+    setNotice('')
     setReloadKey(value => value + 1)
   }
 
@@ -63,12 +67,18 @@ export function FindingDetailPage() {
         : error || !finding ? <div className="notice notice-error" role="alert">
           <p>{error || 'Could not load this finding.'}</p><button type="button" onClick={reload}>Retry</button>
         </div>
-          : <FindingDetailView finding={finding} users={users} canAssign={canAssign} saved={saved}
-            onSaved={updated => {
-              setFinding(updated)
-              setSaved(true)
-            }}
-            onReload={reload} />}
+          : <>
+            <FindingDetailView finding={finding} users={users} canAssign={canAssign} notice={notice}
+              canChange={canChangeFinding(role, session.user?.id, finding.assignedToUserId)}
+              canAcceptRisk={canAcceptRisk(role)}
+              canReadHistory={canReadAuditTrail(role)}
+              onSaved={(updated, message) => {
+                setFinding(updated)
+                setNotice(message)
+              }}
+              onReload={reload} />
+            <FindingAttachments findingId={findingId} canUpload={canUpload} />
+          </>}
   </section>
 }
 
@@ -85,12 +95,27 @@ type DetailProps = {
   finding: FindingDetail
   users: AssignableUser[]
   canAssign: boolean
-  saved?: boolean
-  onSaved: (finding: FindingDetail) => void
+  /** May change this finding's status and details (FIND-06); the API checks it again. */
+  canChange?: boolean
+  canAcceptRisk?: boolean
+  /** PMs and auditors get a link to this finding's audit trail; nobody else sees it. */
+  canReadHistory?: boolean
+  /** A confirmation to show, such as "Status saved." */
+  notice?: string
+  onSaved: (finding: FindingDetail, notice: string) => void
   onReload: () => void
 }
 
-export function FindingDetailView({ finding, users, canAssign, saved = false, onSaved, onReload }: DetailProps) {
+export function FindingDetailView({
+  finding, users, canAssign, canChange = false, canAcceptRisk = false, canReadHistory = false, notice = '', onSaved,
+  onReload,
+}: DetailProps) {
+  const [editing, setEditing] = useState(false)
+  const saved = (updated: FindingDetail, message: string) => {
+    setEditing(false)
+    onSaved(updated, message)
+  }
+
   return <>
     <header className="page-heading">
       <div>
@@ -102,32 +127,58 @@ export function FindingDetailView({ finding, users, canAssign, saved = false, on
           {finding.isOverdue && <span className="badge badge-overdue">Overdue</span>}
         </p>
       </div>
+      {canReadHistory && <Link className="button" to={`/audit?finding=${finding.id}`}>
+        <Icon name="history" />View history
+      </Link>}
     </header>
-    {saved && <p className="notice notice-success" role="status"><Icon name="check" />Assignment saved.</p>}
+    {notice && <p className="notice notice-success" role="status"><Icon name="check" />{notice}</p>}
     <div className="finding-detail-grid">
       <section className="panel finding-detail-body" aria-label="Finding details">
-        <dl className="finding-facts">
-          <div><dt>Asset / component</dt><dd>{finding.affectedAsset}</dd></div>
-          <div><dt>Discovered</dt><dd>{finding.discoveryDate}</dd></div>
-          <div><dt>Source</dt><dd className="capitalize">{finding.source}</dd></div>
-        </dl>
-        <h2>Description</h2>
-        <p className="finding-description">{finding.description}</p>
+        {editing
+          ? <DetailsForm key={finding.version} finding={finding} onSaved={saved} onReload={onReload}
+            onCancel={() => setEditing(false)} />
+          : <>
+            {canChange && <button type="button" className="edit-details" onClick={() => setEditing(true)}>
+              Edit details
+            </button>}
+            <dl className="finding-facts">
+              <div><dt>Asset / component</dt><dd>{finding.affectedAsset}</dd></div>
+              <div><dt>Discovered</dt><dd>{finding.discoveryDate}</dd></div>
+              <div><dt>Source</dt><dd className="capitalize">{finding.source}</dd></div>
+            </dl>
+            <h2>Description</h2>
+            <p className="finding-description">{finding.description}</p>
+          </>}
       </section>
+      <div className="finding-side">
+      {canChange && <section className="panel finding-ownership" aria-label="Status">
+        <h2>Status</h2>
+        <StatusForm key={finding.version} finding={finding} canAcceptRisk={canAcceptRisk} onSaved={saved}
+          onReload={onReload} />
+      </section>}
       <section className="panel finding-ownership" aria-label="Ownership">
         <h2>Ownership</h2>
         {canAssign
-          ? <AssignmentForm key={finding.version} finding={finding} users={users} onSaved={onSaved} onReload={onReload} />
+          ? <AssignmentForm key={finding.version} finding={finding} users={users}
+            onSaved={updated => saved(updated, 'Assignment saved.')} onReload={onReload} />
           : <dl className="finding-facts">
             <div><dt>Assignee</dt><dd>{finding.assignedToName ?? 'Unassigned'}</dd></div>
             <div><dt>Due</dt><dd>{finding.dueAt ? isoToDay(finding.dueAt) : 'No due date'}</dd></div>
           </dl>}
       </section>
+      </div>
     </div>
   </>
 }
 
-function AssignmentForm({ finding, users, onSaved, onReload }: Omit<DetailProps, 'canAssign' | 'saved'>) {
+type AssignmentProps = {
+  finding: FindingDetail
+  users: AssignableUser[]
+  onSaved: (finding: FindingDetail) => void
+  onReload: () => void
+}
+
+function AssignmentForm({ finding, users, onSaved, onReload }: AssignmentProps) {
   const currentAssignee = finding.assignedToUserId ? String(finding.assignedToUserId) : ''
   const currentDueDay = isoToDay(finding.dueAt)
   const [assignee, setAssignee] = useState(currentAssignee)
@@ -172,7 +223,9 @@ function AssignmentForm({ finding, users, onSaved, onReload }: Omit<DetailProps,
       onChange={event => setDueDay(event.target.value)} />
     {errors.dueAt
       ? <p className="field-error" id="due-date-error">{errors.dueAt}</p>
-      : <p className="field-hint" id="due-date-hint">Due by the end of the chosen day, your local time.</p>}
+      : <p className="field-hint" id="due-date-hint">
+        {!finding.dueAt && 'No due date yet. '}Due by the end of the chosen day, your local time.
+      </p>}
 
     {errors.form && <div className="notice notice-error" role="alert">
       <p>{errors.form}</p>

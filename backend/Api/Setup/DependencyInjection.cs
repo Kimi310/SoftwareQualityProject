@@ -6,6 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Globalization;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
+using Service.Attachments;
+using Service.Audit;
 using Service.Interfaces;
 using Service.Services;
 
@@ -35,6 +38,13 @@ public static class DependencyInjection
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IPublicReportRepository, PublicReportRepository>();
         services.AddScoped<IFindingRepository, FindingRepository>();
+        services.AddScoped<IFindingAttachmentRepository, FindingAttachmentRepository>();
+        services.AddScoped<IAuditRepository, AuditRepository>();
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler, LoggingAuthorizationResultHandler>();
+        services.AddOptions<AttachmentOptions>()
+            .Bind(configuration.GetSection(AttachmentOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
         services.AddScoped<KeycloakAuthenticationEvents>();
 
         AuthenticationConfiguration.Configure(services, configuration, environment);

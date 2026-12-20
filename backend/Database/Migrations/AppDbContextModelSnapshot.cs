@@ -158,10 +158,11 @@ namespace Database.Migrations
                         .HasColumnName("content");
 
                     b.Property<string>("ContentType")
+                        .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("content_type");
 
-                    b.Property<DateTime?>("CreatedAt")
+                    b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
@@ -176,6 +177,17 @@ namespace Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("finding_id");
 
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("sha256")
+                        .IsFixedLength();
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
                     b.Property<int?>("UploadedByUserId")
                         .HasColumnType("integer")
                         .HasColumnName("uploaded_by_user_id");
@@ -183,11 +195,16 @@ namespace Database.Migrations
                     b.HasKey("Id")
                         .HasName("finding_attachments_pkey");
 
-                    b.HasIndex("FindingId");
-
                     b.HasIndex("UploadedByUserId");
 
-                    b.ToTable("finding_attachments", (string)null);
+                    b.HasIndex(new[] { "FindingId", "CreatedAt" }, "ix_finding_attachments_finding_created");
+
+                    b.ToTable("finding_attachments", null, t =>
+                        {
+                            t.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("finding_attachments_size_check", "size_bytes = octet_length(content)");
+                        });
                 });
 
             modelBuilder.Entity("Database.Entities.FindingAuditEvent", b =>
@@ -204,32 +221,82 @@ namespace Database.Migrations
                         .HasColumnType("text")
                         .HasColumnName("action");
 
+                    b.Property<string>("ActorName")
+                        .HasColumnType("text")
+                        .HasColumnName("actor_name");
+
+                    b.Property<string>("ActorRole")
+                        .HasColumnType("text")
+                        .HasColumnName("actor_role");
+
+                    b.Property<string>("ActorType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("actor_type");
+
                     b.Property<int?>("ActorUserId")
                         .HasColumnType("integer")
                         .HasColumnName("actor_user_id");
 
+                    b.Property<long>("ChainSeq")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("chain_seq")
+                        .HasDefaultValueSql("0");
+
                     b.Property<string>("Details")
-                        .HasColumnType("text")
+                        .HasColumnType("jsonb")
                         .HasColumnName("details");
 
                     b.Property<int>("FindingId")
                         .HasColumnType("integer")
                         .HasColumnName("finding_id");
 
-                    b.Property<DateTime?>("OccurredAt")
+                    b.Property<DateTime>("OccurredAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("PrevHash")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("prev_hash")
+                        .IsFixedLength();
+
+                    b.Property<string>("RowHash")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("row_hash")
+                        .HasDefaultValueSql("''")
+                        .IsFixedLength();
+
+                    b.Property<string>("TraceId")
+                        .HasColumnType("text")
+                        .HasColumnName("trace_id");
 
                     b.HasKey("Id")
                         .HasName("finding_audit_events_pkey");
 
                     b.HasIndex("ActorUserId");
 
-                    b.HasIndex("FindingId");
+                    b.HasIndex(new[] { "FindingId", "OccurredAt" }, "ix_finding_audit_events_finding_occurred");
 
-                    b.ToTable("finding_audit_events", (string)null);
+                    b.HasIndex(new[] { "OccurredAt" }, "ix_finding_audit_events_occurred");
+
+                    b.HasIndex(new[] { "ChainSeq" }, "ux_finding_audit_events_chain_seq")
+                        .IsUnique();
+
+                    b.ToTable("finding_audit_events", null, t =>
+                        {
+                            t.HasCheckConstraint("finding_audit_events_action_check", "action IN ('finding_created', 'finding_reported', 'assignee_changed', 'due_date_changed', 'attachment_added', 'status_changed', 'details_edited', 'changed_outside_app')");
+
+                            t.HasCheckConstraint("finding_audit_events_actor_check", "(actor_type = 'user') = (actor_user_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("finding_audit_events_actor_type_check", "actor_type IN ('user', 'public_reporter', 'system')");
+                        });
                 });
 
             modelBuilder.Entity("Database.Entities.FindingLink", b =>

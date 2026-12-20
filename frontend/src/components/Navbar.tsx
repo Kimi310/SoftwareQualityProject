@@ -1,5 +1,6 @@
 import { Link, NavLink } from 'react-router-dom'
 import './Navbar.css'
+import { canReadAuditTrail } from '../audit/permissions'
 import { useAuth } from '../auth/context'
 import { SignOutButton } from '../auth/SignOutButton'
 import { Icon } from './Icon'
@@ -10,8 +11,13 @@ const links = [
   { to: '/reporting', label: 'Reporting', icon: 'report' },
 ] as const
 
+/** Only for PMs and auditors: everyone else gets no link to the audit trail at all. */
+const auditLink = { to: '/audit', label: 'Audit trail', icon: 'history' } as const
+
 export function Navbar() {
   const { session } = useAuth()
+  const visibleLinks = session.status === 'authenticated' && canReadAuditTrail(session.user.role)
+    ? [...links, auditLink] : links
   const displayName = session.user?.displayName || session.user?.username || 'User'
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('')
   return (
@@ -22,7 +28,7 @@ export function Navbar() {
           <span><strong>Vulnerability<span>Control</span></strong><small>Group B</small></span>
         </Link>
         <nav className="navbar-links" aria-label="Main navigation">
-          {links.map((link) => (
+          {visibleLinks.map((link) => (
             <NavLink
               key={link.to}
               to={link.to}
