@@ -71,7 +71,7 @@ Generated from Trello board export analysis and codebase inspection (2026-11-21)
 | 9 | Implement finding search and filters | Doing | FIND-05 (MUST) | ✅ Yes (all filterable fields exist) |
 | 10 | Build dashboard (severity/status) | Doing | FR-RPT-01 (MUST) | ❌ No summary endpoint |
 | 11 | Allow PMs to change user roles | Backlog | AUTH-04 (SHOULD) | ✅ Yes (`Role` on User) |
-| 12 | Support file attachments on findings | Backlog | FIND-03 (SHOULD) | ✅ Yes (`FindingAttachment` entity) |
+| 12 | Support file attachments on findings | Done on `feature/finding-attachments` | FIND-03 (SHOULD) | ✅ Yes (size and SHA-256 added; upload, list and download endpoints; Evidence panel) |
 | 13 | Record every finding change in audit trail | Backlog | FIND-06, AUDIT-01 (SHOULD) | ✅ Yes (`FindingAuditEvent` entity) |
 | 14 | Link related findings and duplicates | Backlog | FIND-07 (SHOULD) | ✅ Yes (`FindingLink` entity) |
 | 15 | Protect finding details using encryption | Backlog | FIND-11 (SHOULD) | ❌ Not implemented |
@@ -90,7 +90,7 @@ The database schema is **ahead** of the API implementation:
 | Entity | Table Columns | API Endpoints |
 |--------|---------------|---------------|
 | **Finding** | Id, Title, Description, AssetId, Severity, DiscoveryDate, Status, Source, ReportedByUserId, ReporterEmail, **AssignedToUserId**, **DueAt**, CreatedAt, UpdatedAt | GET (list), POST (create) — **missing: GET by id, PUT, PATCH, assignment, SLA** |
-| **FindingAttachment** | Id, FindingId, FileName, ContentType, Content, UploadedByUserId, CreatedAt | **None** |
+| **FindingAttachment** | Id, FindingId, FileName, ContentType, Content, SizeBytes, Sha256, UploadedByUserId, CreatedAt | GET list, POST upload, GET download under `/findings/{id}/attachments` |
 | **FindingAuditEvent** | Id, FindingId, ActorUserId, Action, Details, OccurredAt | **None** |
 | **FindingLink** | Id, FindingId, RelatedFindingId, Relationship, CreatedByUserId, CreatedAt | **None** |
 | **User** | Id, OidcIssuer, OidcSubject, DisplayName, Role, IsActive | **None** (only via `/auth/me`) |

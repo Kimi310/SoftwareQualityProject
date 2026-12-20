@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { ApiError } from '../api/client'
+import { FindingFilterBar } from '../components/FindingFilterBar'
 import { FindingForm } from '../components/FindingForm'
 import { Icon } from '../components/Icon'
 import {
-  canCreateFinding, canViewFindings, createFinding, findingReference, isoToDay, loadFindings, visibleFindings,
-  type FindingSummary,
+  canCreateFinding, canViewFindings, createFinding, filtersFromParams, filtersToParams, findingReference, hasFilters,
+  isoToDay, loadFindingAssignees, loadFindings, pageFromParams,
+  type FindingAssignee, type FindingFilters, type FindingSummary,
 } from '../findings/findings'
 import './FindingsPage.css'
 
@@ -14,19 +16,26 @@ export function FindingsPage() {
   const { session } = useAuth()
   const role = session.user?.role
   const canView = session.status === 'authenticated' && canViewFindings(role)
-  const [page, setPage] = useState(1)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const query = searchParams.toString()
+  // Page and filters live in the URL, so a filtered view can be bookmarked, shared or reached with Back.
+  const { page, filters } = useMemo(() => {
+    const params = new URLSearchParams(query)
+    return { page: pageFromParams(params), filters: filtersFromParams(params) }
+  }, [query])
+  const filtered = hasFilters(filters)
+  const [assignees, setAssignees] = useState<FindingAssignee[]>([])
   const [version, setVersion] = useState(0)
   const [findings, setFindings] = useState<FindingSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [openOnly, setOpenOnly] = useState(false)
 
   useEffect(() => {
     if (!canView) return
     const controller = new AbortController()
-    loadFindings(page, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+    loadFindings(page, filters, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
       .then(items => {
         if (!controller.signal.aborted) {
           setFindings(items)
@@ -36,7 +45,9 @@ export function FindingsPage() {
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return
-        setError(failure instanceof ApiError && failure.status === 403
+        setError(failure instanceof ApiError && failure.status === 400
+          ? 'Some filters are not valid. Clear them and try again.'
+          : failure instanceof ApiError && failure.status === 403
           ? 'You do not have permission to view findings, or your account is inactive.'
           : failure instanceof ApiError && failure.status === 401
             ? 'Your session has expired. Please sign in again.'
@@ -44,16 +55,28 @@ export function FindingsPage() {
         setLoading(false)
       })
     return () => controller.abort()
-  }, [page, version, canView, session.user?.id, role])
+  }, [page, filters, version, canView, session.user?.id, role])
 
-  function reload(nextPage = page) {
-    setPage(nextPage)
+  useEffect(() => {
+    if (!canView) return
+    const controller = new AbortController()
+    // Owner filter options. If this fails the filter still offers "Anyone" and "Unassigned".
+    loadFindingAssignees(AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
+      .then(users => { if (!controller.signal.aborted) setAssignees(users) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [canView, session.user?.id])
+
+  function show(nextFilters: FindingFilters, nextPage = 1) {
+    setSearchParams(filtersToParams(nextFilters, nextPage))
     setLoading(true)
     setError('')
     setVersion(value => value + 1)
   }
 
-  const shown = visibleFindings(findings, openOnly)
+  function reload(nextPage = page) {
+    show(filters, nextPage)
+  }
 
   if (!canView) return <div className="notice notice-error" role="alert">
     <Icon name="lock" />You do not have permission to view findings.
@@ -91,32 +114,34 @@ export function FindingsPage() {
       <section className="panel findings-register" aria-label="Findings register">
       <div className="register-heading">
         <div><Icon name="shield" /><h2>Vulnerability register</h2></div>
-        <div className="register-tools">
-          <label className="open-only">
-            <input type="checkbox" checked={openOnly} onChange={event => setOpenOnly(event.target.checked)} />
-            Open only
-          </label>
-          {!loading && !error && <span>{shown.length} of {findings.length} on this page</span>}
-        </div>
+        {!loading && !error && <span>{findings.length} {filtered ? 'matching ' : ''}on this page</span>}
       </div>
+      <FindingFilterBar key={query} filters={filters} assignees={assignees} disabled={loading}
+        onChange={nextFilters => show(nextFilters)} />
       {loading ? <p className="empty-state" role="status">Loading findings...</p> : error ? <div className="notice notice-error register-error" role="alert">
-        <p>{error}</p><button type="button" onClick={() => reload()}>Retry</button>
+        <p>{error}</p>
+        {filtered && <button type="button" onClick={() => show({})}>Clear filters</button>}
+        <button type="button" onClick={() => reload()}>Retry</button>
       </div> : <>
-        {shown.length === 0 ? <div className="empty-state">
+        {findings.length === 0 ? <div className="empty-state">
           <Icon name="shield" size={36} />
-          <h2>{findings.length > 0 ? 'No open findings on this page' : 'No findings on this page'}</h2>
-          <p>{page === 1 ? 'New submissions will appear here. Keep track of each finding as it moves through review.'
-            : 'Go back to the previous page to see earlier findings.'}</p>
+          <h2>{filtered ? 'No findings match these filters' : 'No findings on this page'}</h2>
+          <p>{filtered ? 'Try fewer or broader filters.'
+            : page === 1 ? 'New submissions will appear here. Keep track of each finding as it moves through review.'
+              : 'Go back to the previous page to see earlier findings.'}</p>
+          {filtered && <button type="button" onClick={() => show({})}>Clear filters</button>}
         </div> :
           <div className="findings-table" role="region" aria-label="Findings table" tabIndex={0}><table>
-            <caption className="sr-only">Reported vulnerabilities, newest first</caption>
+            <caption className="sr-only">
+              {filtered ? 'Findings matching the filters, newest first' : 'Reported vulnerabilities, newest first'}
+            </caption>
             <thead><tr>
               <th scope="col">Title</th><th scope="col">Asset / component</th>
               <th scope="col">Severity</th><th scope="col">Discovered</th>
               <th scope="col">Status</th><th scope="col">Assignee</th>
               <th scope="col">Due</th><th scope="col">Source</th>
             </tr></thead>
-            <tbody>{shown.map(finding => <tr key={finding.id}>
+            <tbody>{findings.map(finding => <tr key={finding.id}>
               <td><span className="finding-reference">{findingReference(finding.id)}</span>
                 <Link className="finding-title" to={`/findings/${finding.id}`}>{finding.title}</Link></td>
               <td className="finding-asset">{finding.affectedAsset}</td>

@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -299,6 +300,120 @@ public sealed class FindingTests
         WebApplicationFactory<Program> application, HttpClient client, string? role, object body) =>
         Submission(application, client, role, body, HttpMethod.Patch, "/findings/5/assignment");
 
+    [Fact]
+    public async Task ListWithoutFiltersAsksForEverything()
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var response = await List(application, client, "auditor", "");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(1, repository.LastPage);
+        Assert.Equal(FindingFilter.None, repository.LastFilter);
+    }
+
+    [Fact]
+    public async Task AllFiltersAreCombined()
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var response = await List(application, client, "developer",
+            "?page=3&status=in%20progress&severity=high&assignee=7&asset=%20Web%20&q=%20sql%20&open=true");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(3, repository.LastPage);
+        Assert.Equal(new FindingFilter("in progress", "high", 7, false, "Web", "sql", true), repository.LastFilter);
+    }
+
+    [Theory]
+    [InlineData("?assignee=unassigned")]
+    [InlineData("?assignee=unassigned&asset=%20%20")]
+    public async Task UnassignedAndBlankTextFiltersAreUnderstood(string query)
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var response = await List(application, client, "pm", query);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new FindingFilter(UnassignedOnly: true), repository.LastFilter);
+    }
+
+    [Theory]
+    [InlineData("?status=accepted_risk", "status")]
+    [InlineData("?status=Remediated", "status")]
+    [InlineData("?severity=urgent", "severity")]
+    [InlineData("?assignee=abc", "assignee")]
+    [InlineData("?assignee=0", "assignee")]
+    [InlineData("?assignee=-3", "assignee")]
+    [InlineData("?open=maybe", "open")]
+    public async Task InvalidFilterValuesAreRejected(string query, string field)
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var response = await List(application, client, "analyst", query);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        Assert.Contains(problem!.Errors.Keys, key => key.Equals(field, StringComparison.OrdinalIgnoreCase));
+        Assert.Null(repository.LastPage);
+    }
+
+    [Theory]
+    [InlineData("asset")]
+    [InlineData("q")]
+    public async Task OverlongTextFiltersAreRejected(string field)
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var response = await List(application, client, "analyst", $"?{field}={new string('a', 201)}");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Null(repository.LastPage);
+    }
+
+    [Theory]
+    [InlineData("pending", true, 403)]
+    [InlineData(null, true, 401)]
+    [InlineData("analyst", false, 403)]
+    public async Task FilteredListsNeedAnActiveViewer(string? role, bool active, int expectedStatus)
+    {
+        var repository = new RecordingRepository();
+        using var application = Application(repository, active);
+        using var client = Client(application);
+        using var response = await List(application, client, role, "?severity=critical&q=sql");
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        Assert.Null(repository.LastPage);
+    }
+
+    [Theory]
+    [InlineData("analyst", 200)]
+    [InlineData("pm", 200)]
+    [InlineData("developer", 200)]
+    [InlineData("auditor", 200)]
+    [InlineData("pending", 403)]
+    [InlineData(null, 401)]
+    public async Task FindingOwnersAreListedForViewers(string? role, int expectedStatus)
+    {
+        var repository = new RecordingRepository();
+        repository.Assignees.Add(new FindingAssignee(7, "Dana Developer"));
+        using var application = Application(repository);
+        using var client = Client(application);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/findings/assignees");
+        if (role is not null) request.Headers.Add("Cookie", SessionCookie(application, role));
+        using var response = await client.SendAsync(request);
+        Assert.Equal(expectedStatus, (int)response.StatusCode);
+        if (expectedStatus == 200)
+            Assert.Equal(repository.Assignees, await response.Content.ReadFromJsonAsync<FindingAssignee[]>());
+    }
+
+    private static async Task<HttpResponseMessage> List(
+        WebApplicationFactory<Program> application, HttpClient client, string? role, string query)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/findings{query}");
+        if (role is not null) request.Headers.Add("Cookie", SessionCookie(application, role));
+        return await client.SendAsync(request);
+    }
+
     private static Dictionary<string, object> ValidFinding() => new()
     {
         ["title"] = "  Example  ", ["description"] = "  Description  ",
@@ -356,31 +471,55 @@ public sealed class FindingTests
 
     private sealed class RecordingRepository : IFindingRepository
     {
+        public List<(int Id, FindingStatusUpdate Update, AuditActor Actor)> StatusUpdates { get; } = [];
+        public List<(int Id, FindingDetailsUpdate Update, AuditActor Actor)> DetailUpdates { get; } = [];
+
+        public Task<FindingChangeResult> UpdateStatusAsync(
+            int id, FindingStatusUpdate update, AuditActor actor, CancellationToken cancellationToken)
+        {
+            StatusUpdates.Add((id, update, actor));
+            return Task.FromResult(FindingChangeResult.NotFound);
+        }
+
+        public Task<FindingChangeResult> UpdateDetailsAsync(
+            int id, FindingDetailsUpdate update, AuditActor actor, CancellationToken cancellationToken)
+        {
+            DetailUpdates.Add((id, update, actor));
+            return Task.FromResult(FindingChangeResult.NotFound);
+        }
+
         public List<(NewFinding Details, int? UserId, string? Email)> Created { get; } = [];
         private readonly List<FindingSummary> _summaries = [];
         public int? LastPage { get; private set; }
 
         public Task<FindingSummary> CreateAsync(
-            NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+            NewFinding finding, AuditActor actor, string? reporterEmail, CancellationToken cancellationToken)
         {
-            Created.Add((finding, reportedByUserId, reporterEmail));
+            Created.Add((finding, actor.UserId, reporterEmail));
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
-                reportedByUserId.HasValue ? "internal" : "external",
+                actor.UserId.HasValue ? "internal" : "external",
                 AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
         }
 
-        public Task<IReadOnlyList<FindingSummary>> ListAsync(int page, CancellationToken cancellationToken)
+        public FindingFilter? LastFilter { get; private set; }
+        public List<FindingAssignee> Assignees { get; } = [];
+
+        public Task<IReadOnlyList<FindingSummary>> ListAsync(
+            int page, FindingFilter filter, CancellationToken cancellationToken)
         {
             LastPage = page;
+            LastFilter = filter;
             return Task.FromResult<IReadOnlyList<FindingSummary>>(_summaries);
         }
 
+        public Task<IReadOnlyList<FindingAssignee>> ListAssigneesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<FindingAssignee>>(Assignees);
+
         public Task<FindingSummaryStats> GetSummaryStatsAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new FindingSummaryStats(
-                new Dictionary<string, int>(), new Dictionary<string, int>(), 0, 0));
+            Task.FromResult(FindingSummaryStats.Empty);
 
         public FindingDetail? Detail { get; set; }
         public FindingAssignmentOutcome AssignmentOutcome { get; set; } = FindingAssignmentOutcome.Updated;
@@ -390,9 +529,9 @@ public sealed class FindingTests
             Task.FromResult(Detail?.Id == id ? Detail : null);
 
         public Task<FindingAssignmentResult> UpdateAssignmentAsync(
-            int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken)
+            int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken)
         {
-            AssignmentUpdates.Add((id, update, actorUserId));
+            AssignmentUpdates.Add((id, update, actor.UserId!.Value));
             if (Detail is null || Detail.Id != id) return Task.FromResult(FindingAssignmentResult.NotFound);
             return Task.FromResult(AssignmentOutcome switch
             {

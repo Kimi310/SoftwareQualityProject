@@ -4,6 +4,38 @@
  */
 
 export interface paths {
+    "/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit-events/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetAuditIntegrity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -68,6 +100,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/findings/{findingId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListFindingAttachments"];
+        put?: never;
+        post: operations["UploadFindingAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/{findingId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DownloadFindingAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/findings": {
         parameters: {
             query?: never;
@@ -78,6 +142,22 @@ export interface paths {
         get: operations["ListFindings"];
         put?: never;
         post: operations["CreateFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/findings/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListFindingAssignees"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -113,7 +193,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["UpdateFindingDetails"];
         trace?: never;
     };
     "/findings/{id}/assignment": {
@@ -130,6 +210,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["UpdateFindingAssignment"];
+        trace?: never;
+    };
+    "/findings/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateFindingStatus"];
         trace?: never;
     };
     "/public/reports": {
@@ -174,6 +270,34 @@ export interface components {
             displayName?: string | null;
             role?: string | null;
         };
+        AuditEventView: {
+            /** Format: int32 */
+            id?: number;
+            /** Format: int32 */
+            findingId?: number;
+            findingTitle?: string | null;
+            actorType?: string | null;
+            /** Format: int32 */
+            actorUserId?: number | null;
+            actorName?: string | null;
+            actorRole?: string | null;
+            action?: string | null;
+            details?: unknown;
+            /** Format: date-time */
+            occurredAt?: string;
+            traceId?: string | null;
+            /** Format: int64 */
+            chainSeq?: number;
+        };
+        AuditIntegrityReport: {
+            intact?: boolean;
+            /** Format: int64 */
+            eventCount?: number;
+            headHash?: string | null;
+            /** Format: int64 */
+            firstBrokenSeq?: number | null;
+            problem?: string | null;
+        };
         CreateFindingRequest: {
             title: string;
             description: string;
@@ -193,6 +317,23 @@ export interface components {
             id: number;
             displayName: string;
             role: string;
+        };
+        FindingAssignee: {
+            /** Format: int32 */
+            id?: number;
+            displayName?: string | null;
+        };
+        FindingAttachmentSummary: {
+            /** Format: int32 */
+            id?: number;
+            fileName?: string | null;
+            contentType?: string | null;
+            /** Format: int64 */
+            sizeBytes?: number;
+            sha256?: string | null;
+            uploadedByName?: string | null;
+            /** Format: date-time */
+            createdAt?: string;
         };
         FindingDetail: {
             /** Format: int32 */
@@ -242,10 +383,29 @@ export interface components {
             byStatus?: {
                 [key: string]: number;
             } | null;
+            allByStatus?: {
+                [key: string]: number;
+            } | null;
             /** Format: int32 */
-            overdueCount?: number;
+            total?: number;
             /** Format: int32 */
             totalOpen?: number;
+            sla?: components["schemas"]["SlaSummary"];
+            overdueBySeverity?: {
+                [key: string]: number;
+            } | null;
+            mostOverdue?: components["schemas"]["OverdueFinding"][] | null;
+            /** Format: int32 */
+            readonly overdueCount?: number;
+        };
+        OverdueFinding: {
+            /** Format: int32 */
+            id?: number;
+            title?: string | null;
+            severity?: string | null;
+            /** Format: date-time */
+            dueAt?: string;
+            assignedToName?: string | null;
         };
         ProblemDetails: {
             type?: string | null;
@@ -265,6 +425,16 @@ export interface components {
             /** Format: email */
             reporterEmail: string;
         };
+        SlaSummary: {
+            /** Format: int32 */
+            onTrack?: number;
+            /** Format: int32 */
+            overdue?: number;
+            /** Format: int32 */
+            noDueDate?: number;
+            /** Format: int32 */
+            compliancePercent?: number | null;
+        };
         UpdateFindingAssignmentRequest: {
             /** Format: int32 */
             assignedToUserId?: number | null;
@@ -272,6 +442,21 @@ export interface components {
             dueAt?: string | null;
             /** Format: int32 */
             version: number;
+        };
+        UpdateFindingDetailsRequest: {
+            title?: string | null;
+            description?: string | null;
+            affectedAsset?: string | null;
+            severity?: string | null;
+            /** Format: int32 */
+            version: number;
+        };
+        UpdateFindingStatusRequest: {
+            status: string;
+            reason?: string | null;
+            /** Format: int32 */
+            version: number;
+            readonly trimmedReason?: string | null;
         };
         ValidationProblemDetails: {
             type?: string | null;
@@ -295,6 +480,112 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    ListAuditEvents: {
+        parameters: {
+            query?: {
+                page?: number;
+                findingId?: number;
+                action?: string;
+                actorUserId?: number;
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["AuditEventView"][];
+                    "application/json": components["schemas"]["AuditEventView"][];
+                    "text/json": components["schemas"]["AuditEventView"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ValidationProblemDetails"];
+                    "application/json": components["schemas"]["ValidationProblemDetails"];
+                    "text/json": components["schemas"]["ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAuditIntegrity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["AuditIntegrityReport"];
+                    "application/json": components["schemas"]["AuditIntegrityReport"];
+                    "text/json": components["schemas"]["AuditIntegrityReport"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     Login: {
         parameters: {
             query?: never;
@@ -430,10 +721,227 @@ export interface operations {
             };
         };
     };
+    ListFindingAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                findingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingAttachmentSummary"][];
+                    "application/json": components["schemas"]["FindingAttachmentSummary"][];
+                    "text/json": components["schemas"]["FindingAttachmentSummary"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UploadFindingAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                findingId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingAttachmentSummary"];
+                    "application/json": components["schemas"]["FindingAttachmentSummary"];
+                    "text/json": components["schemas"]["FindingAttachmentSummary"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ValidationProblemDetails"];
+                    "application/json": components["schemas"]["ValidationProblemDetails"];
+                    "text/json": components["schemas"]["ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DownloadFindingAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                findingId: number;
+                attachmentId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListFindings: {
         parameters: {
             query?: {
                 page?: number;
+                status?: string;
+                severity?: string;
+                assignee?: string;
+                asset?: string;
+                q?: string;
+                open?: boolean;
+                overdue?: boolean;
             };
             header?: never;
             path?: never;
@@ -559,6 +1067,50 @@ export interface operations {
             };
         };
     };
+    ListFindingAssignees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingAssignee"][];
+                    "application/json": components["schemas"]["FindingAssignee"][];
+                    "text/json": components["schemas"]["FindingAssignee"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetFindingSummary: {
         parameters: {
             query?: never;
@@ -660,6 +1212,102 @@ export interface operations {
             };
         };
     };
+    UpdateFindingDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateFindingDetailsRequest"];
+                "text/json": components["schemas"]["UpdateFindingDetailsRequest"];
+                "application/*+json": components["schemas"]["UpdateFindingDetailsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingDetail"];
+                    "application/json": components["schemas"]["FindingDetail"];
+                    "text/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ValidationProblemDetails"];
+                    "application/json": components["schemas"]["ValidationProblemDetails"];
+                    "text/json": components["schemas"]["ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     UpdateFindingAssignment: {
         parameters: {
             query?: never;
@@ -674,6 +1322,91 @@ export interface operations {
                 "application/json": components["schemas"]["UpdateFindingAssignmentRequest"];
                 "text/json": components["schemas"]["UpdateFindingAssignmentRequest"];
                 "application/*+json": components["schemas"]["UpdateFindingAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["FindingDetail"];
+                    "application/json": components["schemas"]["FindingDetail"];
+                    "text/json": components["schemas"]["FindingDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ValidationProblemDetails"];
+                    "application/json": components["schemas"]["ValidationProblemDetails"];
+                    "text/json": components["schemas"]["ValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateFindingStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateFindingStatusRequest"];
+                "text/json": components["schemas"]["UpdateFindingStatusRequest"];
+                "application/*+json": components["schemas"]["UpdateFindingStatusRequest"];
             };
         };
         responses: {

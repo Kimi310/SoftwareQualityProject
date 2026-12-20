@@ -1,14 +1,36 @@
 import { api } from '../api/client'
+import { writeOptions } from '../api/csrf'
 import type { components } from '../api/schema'
 
 export type FindingSummary = components['schemas']['FindingSummary']
 export type FindingDetail = components['schemas']['FindingDetail']
 export type AssignableUser = components['schemas']['AssignableUser']
+export type FindingAssignee = components['schemas']['FindingAssignee']
 export type CreateFinding = components['schemas']['CreateFindingRequest']
 export type FindingSummaryStats = components['schemas']['FindingSummaryStats']
 
-/** Mirrors FindingStatuses.Closed on the backend: closed findings are never open or overdue. */
-export const closedStatuses = ['remediated', 'accepted risk'] as const
+/** Mirrors FindingStatuses.All on the backend (and its database constraint). */
+export const openFindingStatuses = ['new', 'triaged', 'in progress'] as const
+export const closedFindingStatuses = ['remediated', 'accepted risk'] as const
+export const findingStatuses = [...openFindingStatuses, ...closedFindingStatuses] as const
+export const findingSeverities = ['critical', 'high', 'medium', 'low'] as const
+export const unassigned = 'unassigned'
+/** Mirrors the API's limit on text filters. */
+export const maxFilterText = 200
+
+/** FIND-05 list filters, as kept in the page URL. Every filter set must match. */
+export type FindingFilters = {
+  status?: string
+  severity?: string
+  /** A user id, or "unassigned". */
+  assignee?: string
+  asset?: string
+  /** Text in the title. */
+  q?: string
+  open?: boolean
+  /** Only open findings whose due date has passed (decided by the API, the same rule as the dashboard). */
+  overdue?: boolean
+}
 
 export function canCreateFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
@@ -23,12 +45,79 @@ export function canAssignFinding(role?: string | null) {
   return role === 'analyst' || role === 'pm'
 }
 
-export function isOpen(finding: Pick<FindingSummary, 'status'>) {
-  return !(closedStatuses as readonly string[]).includes(finding.status ?? '')
+/**
+ * FIND-06: who may change a finding's status and details. Mirrors Service.Rules.FindingPermissions so controls are only
+ * shown to people who can use them; the API decides. Analysts and PMs: any finding. Developers: only their own.
+ */
+export function canChangeFinding(role: string | null | undefined, userId: number | null | undefined,
+  assignedToUserId: number | null | undefined) {
+  if (role === 'analyst' || role === 'pm') return true
+  return role === 'developer' && userId != null && userId === assignedToUserId
 }
 
-export function visibleFindings<T extends Pick<FindingSummary, 'status'>>(findings: T[], openOnly: boolean) {
-  return openOnly ? findings.filter(isOpen) : findings
+/** Accepting a risk closes a finding without fixing it, so only PMs may (separation of duties). */
+export function canAcceptRisk(role?: string | null) {
+  return role === 'pm'
+}
+
+export const maxReasonLength = 500
+
+/** Closing a finding needs a reason, which goes into the audit trail. */
+export function statusNeedsReason(status: string) {
+  return (closedFindingStatuses as readonly string[]).includes(status)
+}
+
+/** FIND attachments: analysts, developers and PMs add evidence (UpdateFinding policy); auditors only read it. */
+export function canUploadAttachment(role?: string | null) {
+  return role === 'analyst' || role === 'developer' || role === 'pm'
+}
+
+/** Largest page number the API accepts. */
+export const maxPage = 1000000
+
+function oneOf(value: string | null, allowed: readonly string[]) {
+  return value !== null && allowed.includes(value) ? value : undefined
+}
+
+function text(value: string | null | undefined) {
+  const trimmed = value?.trim().slice(0, maxFilterText)
+  return trimmed ? trimmed : undefined
+}
+
+/** Reads filters from the URL, dropping values the API would reject so a hand-edited link still works. */
+export function filtersFromParams(params: URLSearchParams): FindingFilters {
+  const assignee = params.get('assignee')
+  return {
+    status: oneOf(params.get('status'), findingStatuses),
+    severity: oneOf(params.get('severity'), findingSeverities),
+    assignee: assignee === unassigned || /^[1-9]\d{0,9}$/.test(assignee ?? '') ? assignee! : undefined,
+    asset: text(params.get('asset')),
+    q: text(params.get('q')),
+    open: params.get('open') === 'true' || undefined,
+    overdue: params.get('overdue') === 'true' || undefined,
+  }
+}
+
+export function pageFromParams(params: URLSearchParams) {
+  const page = Number(params.get('page'))
+  return Number.isInteger(page) && page >= 1 && page <= maxPage ? page : 1
+}
+
+/** The URL for a page of filtered findings; empty filters and page 1 are left out. */
+export function filtersToParams(filters: FindingFilters, page = 1) {
+  const params = new URLSearchParams()
+  for (const key of ['status', 'severity', 'assignee', 'asset', 'q'] as const) {
+    const value = key === 'asset' || key === 'q' ? text(filters[key]) : filters[key]
+    if (value) params.set(key, value)
+  }
+  if (filters.open) params.set('open', 'true')
+  if (filters.overdue) params.set('overdue', 'true')
+  if (page > 1) params.set('page', String(page))
+  return params
+}
+
+export function hasFilters(filters: FindingFilters) {
+  return filtersToParams(filters).size > 0
 }
 
 export function findingReference(id?: number) {
@@ -46,6 +135,16 @@ export function dueDateToIso(day: string) {
   return new Date(year, month - 1, date, 23, 59, 59).toISOString()
 }
 
+const millisecondsPerDay = 24 * 60 * 60 * 1000
+
+/**
+ * Whole days since the due date, for display only. Whether a finding is overdue at all is decided by the API
+ * (FindingRules.GetSlaState), never here.
+ */
+export function daysOverdue(dueAt: string, now = new Date()) {
+  return Math.max(0, Math.floor((now.getTime() - new Date(dueAt).getTime()) / millisecondsPerDay))
+}
+
 /** The calendar day (yyyy-mm-dd, local time) of a timestamp, for a date input or a table cell. */
 export function isoToDay(iso?: string | null) {
   if (!iso) return ''
@@ -60,28 +159,29 @@ export function earliestDueDay(discoveryDate: string | undefined, today = new Da
   return discoveryDate && discoveryDate > todayDay ? discoveryDate : todayDay
 }
 
-async function requestToken() {
-  const { data: csrf } = await api.GET('/auth/csrf', { signal: AbortSignal.timeout(10000) })
-  if (!csrf) throw new Error('The API returned no request verification token.')
-  return csrf.requestToken
-}
-
 export async function createFinding(finding: CreateFinding) {
-  const token = await requestToken()
   const { data } = await api.POST('/findings', {
     body: {
       title: finding.title, description: finding.description,
       affectedAsset: finding.affectedAsset, severity: finding.severity,
     },
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no created finding.')
 }
 
-export async function loadFindings(page: number, signal?: AbortSignal) {
-  const { data } = await api.GET('/findings', { params: { query: { page } }, signal })
+export async function loadFindings(page: number, filters: FindingFilters = {}, signal?: AbortSignal) {
+  // Same clean-up as the URL: empty values are left out, so an unfiltered request is just { page }.
+  const set = filtersFromParams(filtersToParams(filters))
+  const query = Object.fromEntries(Object.entries({ page, ...set }).filter(([, value]) => value !== undefined))
+  const { data } = await api.GET('/findings', { params: { query }, signal })
   if (!data) throw new Error('The API returned no findings list.')
+  return data
+}
+
+export async function loadFindingAssignees(signal?: AbortSignal) {
+  const { data } = await api.GET('/findings/assignees', { signal })
+  if (!data) throw new Error('The API returned no finding owners.')
   return data
 }
 
@@ -112,12 +212,42 @@ export async function updateAssignment(id: number, change: AssignmentChange) {
     ...(change.dueDay !== undefined && { dueAt: dueDateToIso(change.dueDay) }),
     version: change.version,
   }
-  const token = await requestToken()
   const { data } = await api.PATCH('/findings/{id}/assignment', {
     params: { path: { id } },
     body,
-    headers: { 'X-CSRF-TOKEN': token },
-    signal: AbortSignal.timeout(15000),
+    ...await writeOptions(),
+  })
+  if (!data) throw new Error('The API returned no updated finding.')
+  return data
+}
+
+export type StatusChange = { status: string; reason?: string; version: number }
+
+export async function updateStatus(id: number, change: StatusChange) {
+  const reason = change.reason?.trim()
+  const { data } = await api.PATCH('/findings/{id}/status', {
+    params: { path: { id } },
+    body: { status: change.status, ...(reason && { reason }), version: change.version },
+    ...await writeOptions(),
+  })
+  if (!data) throw new Error('The API returned no updated finding.')
+  return data
+}
+
+/** Only the fields that changed; the rest are left out so the API keeps them. */
+export type DetailsChange = {
+  title?: string
+  description?: string
+  affectedAsset?: string
+  severity?: string
+  version: number
+}
+
+export async function updateDetails(id: number, change: DetailsChange) {
+  const { data } = await api.PATCH('/findings/{id}', {
+    params: { path: { id } },
+    body: change,
+    ...await writeOptions(),
   })
   if (!data) throw new Error('The API returned no updated finding.')
   return data

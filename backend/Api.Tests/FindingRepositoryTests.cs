@@ -4,6 +4,7 @@ using Database.Entities;
 using Database.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Service.Audit;
 using Service.Dto;
 using Testcontainers.PostgreSql;
 
@@ -56,7 +57,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         await using (var database = postgres.CreateContext())
         {
             var result = await Repository(database).UpdateAssignmentAsync(
-                findingId, new FindingAssignmentUpdate(assignee, dueAt, version), actor, default);
+                findingId, new FindingAssignmentUpdate(assignee, dueAt, version), Actor(actor), default);
             Assert.Equal(FindingAssignmentOutcome.Updated, result.Outcome);
             Assert.Equal("Dana Developer", result.Finding!.AssignedToName);
             Assert.NotEqual(version, result.Finding.Version);
@@ -72,15 +73,18 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
             Assert.Equal(DateTimeKind.Utc, detail.DueAt!.Value.Kind);
             Assert.False(detail.IsOverdue);
 
-            var summary = Assert.Single(await Repository(database).ListAsync(1, default), s => s.Id == findingId);
+            var summary = Assert.Single(await Repository(database).ListAsync(
+                1, new FindingFilter(AssigneeId: assignee), default));
+            Assert.Equal(findingId, summary.Id);
             Assert.Equal("Dana Developer", summary.AssignedToName);
             Assert.Equal(dueAt.UtcDateTime, summary.DueAt);
 
-            var events = await database.FindingAuditEvents.Where(e => e.FindingId == findingId)
+            var events = await database.FindingAuditEvents
+                .Where(e => e.FindingId == findingId && e.Action != AuditActions.FindingCreated)
                 .OrderBy(e => e.Id).ToListAsync();
             Assert.Collection(events,
-                e => AssertAudit(e, actor, FindingRepository.AssigneeChangedAction, null, assignee.ToString()),
-                e => AssertAudit(e, actor, FindingRepository.DueDateChangedAction, null, "2027-02-01T10:00:00Z"));
+                e => AssertAudit(e, actor, AuditActions.AssigneeChanged, null, assignee.ToString()),
+                e => AssertAudit(e, actor, AuditActions.DueDateChanged, null, "2027-02-01T10:00:00Z"));
         }
     }
 
@@ -92,7 +96,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         await using (var database = postgres.CreateContext())
         {
             var result = await Repository(database).UpdateAssignmentAsync(findingId,
-                new FindingAssignmentUpdate(null, Today.AddDays(1), version), actor, default);
+                new FindingAssignmentUpdate(null, Today.AddDays(1), version), Actor(actor), default);
             Assert.False(result.Finding!.IsOverdue);
         }
 
@@ -112,7 +116,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         await using (var database = postgres.CreateContext())
         {
             var result = await Repository(database).UpdateAssignmentAsync(
-                findingId, new FindingAssignmentUpdate(actor, null, version), actor, default);
+                findingId, new FindingAssignmentUpdate(actor, null, version), Actor(actor), default);
             Assert.Equal(FindingAssignmentOutcome.Conflict, result.Outcome);
         }
 
@@ -147,7 +151,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         await using (var database = postgres.CreateContext())
         {
             var result = await Repository(database).UpdateAssignmentAsync(findingId,
-                new FindingAssignmentUpdate(assignee, Today.AddDays(5), version), actor, default);
+                new FindingAssignmentUpdate(assignee, Today.AddDays(5), version), Actor(actor), default);
             Assert.Equal(FindingAssignmentOutcome.InvalidAssignee, result.Outcome);
         }
 
@@ -161,7 +165,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         var (findingId, version) = await CreateFindingAsync(actor);
         await using var database = postgres.CreateContext();
         var result = await Repository(database).UpdateAssignmentAsync(
-            findingId, new FindingAssignmentUpdate(int.MaxValue, null, version), actor, default);
+            findingId, new FindingAssignmentUpdate(int.MaxValue, null, version), Actor(actor), default);
         Assert.Equal(FindingAssignmentOutcome.InvalidAssignee, result.Outcome);
     }
 
@@ -173,7 +177,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         await using (var database = postgres.CreateContext())
         {
             var result = await Repository(database).UpdateAssignmentAsync(findingId,
-                new FindingAssignmentUpdate(actor, Today.AddMinutes(-1), version), actor, default);
+                new FindingAssignmentUpdate(actor, Today.AddMinutes(-1), version), Actor(actor), default);
             Assert.Equal(FindingAssignmentOutcome.InvalidDueDate, result.Outcome);
         }
 
@@ -195,7 +199,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         {
             var result = await Repository(database).UpdateAssignmentAsync(findingId,
                 new FindingAssignmentUpdate(null, new DateTimeOffset(2027, 2, 28, 0, 0, 0, TimeSpan.Zero), version),
-                actor, default);
+                Actor(actor), default);
             Assert.Equal(FindingAssignmentOutcome.InvalidDueDate, result.Outcome);
         }
 
@@ -218,7 +222,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
 
         await using var database = postgres.CreateContext();
         var pending = Repository(database).UpdateAssignmentAsync(
-            findingId, new FindingAssignmentUpdate(assignee, null, version), actor, default);
+            findingId, new FindingAssignmentUpdate(assignee, null, version), Actor(actor), default);
         await Task.Delay(500);
         Assert.False(pending.IsCompleted, "The assignment should wait for the user row lock.");
 
@@ -280,7 +284,7 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
     {
         await using var database = postgres.CreateContext();
         var created = await Repository(database).CreateAsync(
-            new NewFinding("Example", "Description", "Website", "high"), reporter, null, default);
+            new NewFinding("Example", "Description", "Website", "high"), Actor(reporter), null, default);
         return (created.Id, await VersionAsync(created.Id));
     }
 
@@ -296,19 +300,26 @@ public sealed class FindingRepositoryTests(PostgresFixture postgres)
         var detail = await Repository(database).GetAsync(findingId, default);
         Assert.Null(detail!.AssignedToUserId);
         Assert.Null(detail.DueAt);
-        Assert.False(await database.FindingAuditEvents.AnyAsync(e => e.FindingId == findingId));
+        // A rejected change must leave no audit event behind. The creation event is expected, and so is the
+        // database's own changed_outside_app event when a test simulates a concurrent edit with raw SQL.
+        Assert.False(await database.FindingAuditEvents.AnyAsync(e => e.FindingId == findingId
+            && e.Action != AuditActions.FindingCreated && e.Action != AuditActions.ChangedOutsideApp));
     }
+
+    private static AuditActor Actor(int userId) => AuditActor.ForUser(userId, "Test actor", "pm");
 
     private static void AssertAudit(
         FindingAuditEvent auditEvent, int actor, string action, string? oldValue, string newValue)
     {
         Assert.Equal(actor, auditEvent.ActorUserId);
+        Assert.Equal(AuditActorTypes.User, auditEvent.ActorType);
+        Assert.Equal("Test actor", auditEvent.ActorName);
         Assert.Equal(action, auditEvent.Action);
         Assert.Equal(Today.UtcDateTime, auditEvent.OccurredAt);
         using var details = JsonDocument.Parse(auditEvent.Details!);
-        var old = details.RootElement.GetProperty("oldValue");
-        Assert.Equal(oldValue, old.ValueKind == JsonValueKind.Null ? null : old.ToString());
-        Assert.Equal(newValue, details.RootElement.GetProperty("newValue").ToString());
+        var change = Assert.Single(details.RootElement.GetProperty("changes").EnumerateArray());
+        Assert.Equal(oldValue, change.TryGetProperty("from", out var from) ? from.GetString() : null);
+        Assert.Equal(newValue, change.GetProperty("to").GetString());
     }
 
     private sealed class MutableClock(DateTimeOffset now) : TimeProvider

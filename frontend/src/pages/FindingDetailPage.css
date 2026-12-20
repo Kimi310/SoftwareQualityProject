@@ -16,7 +16,7 @@
 .assignment-form { display: grid; gap: 6px; }
 .assignment-form label { font-size: 12px; font-weight: 600; color: var(--text-h); margin-top: 10px; }
 .assignment-form label:first-child { margin-top: 0; }
-.assignment-form select, .assignment-form input {
+.assignment-form select, .assignment-form input, .assignment-form textarea {
   padding: 9px 11px;
   border: 1px solid #b8b8b8;
   border-radius: 4px;
@@ -29,6 +29,11 @@
 .assignment-form .field-hint { margin: 0; color: var(--muted); font-size: 12px; }
 .assignment-form .notice { margin: 12px 0 0; }
 .assignment-form > button { margin-top: 18px; justify-self: start; }
+.assignment-form textarea { resize: vertical; }
+.assignment-form select { text-transform: capitalize; }
+.details-form .form-actions { display: flex; gap: 10px; margin-top: 18px; }
+.finding-side { display: grid; gap: 24px; align-content: start; }
+.edit-details { float: right; margin: 0 0 12px 12px; }
 
 @media (max-width: 800px) {
   .finding-detail-grid { grid-template-columns: 1fr; }

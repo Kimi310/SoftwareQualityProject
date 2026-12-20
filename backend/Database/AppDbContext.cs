@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Database.Entities;
 using Microsoft.EntityFrameworkCore;
 using DotNetEnv;
 using Npgsql;
+using Service.Audit;
 using Service.Rules;
 
 
@@ -111,7 +112,13 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("finding_attachments_pkey");
 
-            entity.ToTable("finding_attachments");
+            entity.ToTable("finding_attachments", table =>
+            {
+                table.HasCheckConstraint("finding_attachments_size_check", "size_bytes = octet_length(content)");
+                table.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
+            });
+
+            entity.HasIndex(e => new { e.FindingId, e.CreatedAt }, "ix_finding_attachments_finding_created");
 
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Content).HasColumnName("content");
@@ -121,6 +128,8 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("created_at");
             entity.Property(e => e.FileName).HasColumnName("file_name");
             entity.Property(e => e.FindingId).HasColumnName("finding_id");
+            entity.Property(e => e.SizeBytes).HasColumnName("size_bytes");
+            entity.Property(e => e.Sha256).HasMaxLength(64).IsFixedLength().HasColumnName("sha256");
             entity.Property(e => e.UploadedByUserId).HasColumnName("uploaded_by_user_id");
 
             entity.HasOne(d => d.Finding).WithMany(p => p.FindingAttachments)
@@ -137,16 +146,40 @@ public partial class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id).HasName("finding_audit_events_pkey");
 
-            entity.ToTable("finding_audit_events");
+            // The CHECK constraints mirror Service.Audit.AuditActions/AuditActorTypes. The append-only and
+            // hash-chain triggers are created in the StructuredAuditTrail migration (EF has no API for them).
+            entity.ToTable("finding_audit_events", table =>
+            {
+                table.HasCheckConstraint("finding_audit_events_action_check",
+                    $"action IN ({string.Join(", ", AuditActions.All.Select(action => $"'{action}'"))})");
+                table.HasCheckConstraint("finding_audit_events_actor_type_check",
+                    "actor_type IN ('user', 'public_reporter', 'system')");
+                table.HasCheckConstraint("finding_audit_events_actor_check",
+                    "(actor_type = 'user') = (actor_user_id IS NOT NULL)");
+            });
+
+            entity.HasIndex(e => new { e.FindingId, e.OccurredAt }, "ix_finding_audit_events_finding_occurred");
+            entity.HasIndex(e => e.OccurredAt, "ix_finding_audit_events_occurred");
+            entity.HasIndex(e => e.ChainSeq, "ux_finding_audit_events_chain_seq").IsUnique();
 
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.Action).HasColumnName("action");
+            entity.Property(e => e.ActorType).HasColumnName("actor_type");
             entity.Property(e => e.ActorUserId).HasColumnName("actor_user_id");
-            entity.Property(e => e.Details).HasColumnName("details");
+            entity.Property(e => e.ActorName).HasColumnName("actor_name");
+            entity.Property(e => e.ActorRole).HasColumnName("actor_role");
+            entity.Property(e => e.Details).HasColumnType("jsonb").HasColumnName("details");
             entity.Property(e => e.FindingId).HasColumnName("finding_id");
             entity.Property(e => e.OccurredAt)
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnName("occurred_at");
+            entity.Property(e => e.TraceId).HasColumnName("trace_id");
+            // Filled by the insert trigger and read back after each insert.
+            entity.Property(e => e.ChainSeq).HasColumnName("chain_seq").HasDefaultValueSql("0");
+            entity.Property(e => e.PrevHash).HasMaxLength(64).IsFixedLength().HasColumnName("prev_hash")
+                .ValueGeneratedOnAdd();
+            entity.Property(e => e.RowHash).HasMaxLength(64).IsFixedLength().HasColumnName("row_hash")
+                .HasDefaultValueSql("''");
 
             entity.HasOne(d => d.ActorUser).WithMany(p => p.FindingAuditEvents)
                 .HasForeignKey(d => d.ActorUserId)

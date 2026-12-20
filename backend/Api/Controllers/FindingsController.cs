@@ -1,8 +1,10 @@
 using System.ComponentModel.DataAnnotations;
+using Api.Authentication;
 using Api.Dto;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Service.Audit;
 using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
@@ -28,14 +30,14 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingSummary>> Create(
         [FromBody] CreateFindingRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding creation") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding creation") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
         var finding = await findings.CreateAsync(
             new NewFinding(request.Title.Trim(), request.Description.Trim(),
                 request.AffectedAsset.Trim(), request.Severity),
-            user.Id, reporterEmail: null, cancellationToken);
+            AuditActor.FromUser(user), reporterEmail: null, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, finding);
     }
@@ -47,10 +49,22 @@ public sealed class FindingsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<FindingSummary>>> List(
-        CancellationToken cancellationToken, [FromQuery, Range(1, 1000000)] int page = 1)
+        [FromQuery] FindingListQuery query, CancellationToken cancellationToken)
+    {
+        // The role check (policy) and the active-account check both run before any filter is applied.
+        await currentUserService.GetCurrentUserAsync(User, cancellationToken);
+        return Ok(await findings.ListAsync(query.Page, query.ToFilter(), cancellationToken));
+    }
+
+    [HttpGet("assignees", Name = "ListFindingAssignees")]
+    [Authorize(Policy = ApplicationPolicies.ViewFindings)]
+    [ProducesResponseType<IReadOnlyList<FindingAssignee>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<FindingAssignee>>> ListAssignees(CancellationToken cancellationToken)
     {
         await currentUserService.GetCurrentUserAsync(User, cancellationToken);
-        return Ok(await findings.ListAsync(page, cancellationToken));
+        return Ok(await findings.ListAssigneesAsync(cancellationToken));
     }
 
     [HttpGet("summary", Name = "GetFindingSummary")]
@@ -90,7 +104,7 @@ public sealed class FindingsController(
     public async Task<ActionResult<FindingDetail>> UpdateAssignment(
         int id, [FromBody] UpdateFindingAssignmentRequest request, CancellationToken cancellationToken)
     {
-        if (await ValidateCsrfAsync("Finding assignment") is { } csrfProblem)
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding assignment") is { } csrfProblem)
             return csrfProblem;
 
         var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
@@ -98,7 +112,7 @@ public sealed class FindingsController(
         // between a controller-side check and the write can never become the owner.
         var result = await findings.UpdateAssignmentAsync(id,
             new FindingAssignmentUpdate(request.AssignedToUserId, request.DueAt, request.Version!.Value),
-            user.Id, cancellationToken);
+            AuditActor.FromUser(user), cancellationToken);
 
         if (result.Outcome == FindingAssignmentOutcome.InvalidAssignee)
         {
@@ -125,17 +139,75 @@ public sealed class FindingsController(
         };
     }
 
-    private async Task<ActionResult?> ValidateCsrfAsync(string operation)
+    [HttpPatch("{id:int}/status", Name = "UpdateFindingStatus")]
+    [Authorize(Policy = ApplicationPolicies.UpdateFinding)]
+    [RequestSizeLimit(4 * 1024)]
+    [ProducesResponseType<FindingDetail>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<FindingDetail>> UpdateStatus(
+        int id, [FromBody] UpdateFindingStatusRequest request, CancellationToken cancellationToken)
     {
-        try
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding status change") is { } csrfProblem)
+            return csrfProblem;
+
+        var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
+        var result = await findings.UpdateStatusAsync(id,
+            new FindingStatusUpdate(request.Status!, request.TrimmedReason, request.Version!.Value),
+            AuditActor.FromUser(user), cancellationToken);
+        return ChangeResult(result, user);
+    }
+
+    [HttpPatch("{id:int}", Name = "UpdateFindingDetails")]
+    [Authorize(Policy = ApplicationPolicies.UpdateFinding)]
+    [RequestSizeLimit(64 * 1024)]
+    [ProducesResponseType<FindingDetail>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)]
+    public async Task<ActionResult<FindingDetail>> UpdateDetails(
+        int id, [FromBody] UpdateFindingDetailsRequest request, CancellationToken cancellationToken)
+    {
+        if (await this.ValidateCsrfAsync(antiforgery, logger, "Finding edit") is { } csrfProblem)
+            return csrfProblem;
+
+        var user = await currentUserService.GetCurrentUserAsync(User, cancellationToken);
+        var result = await findings.UpdateDetailsAsync(id,
+            new FindingDetailsUpdate(request.Title?.Trim(), request.Description?.Trim(), request.AffectedAsset?.Trim(),
+                request.Severity, request.Version!.Value),
+            AuditActor.FromUser(user), cancellationToken);
+        return ChangeResult(result, user);
+    }
+
+    private ActionResult<FindingDetail> ChangeResult(FindingChangeResult result, AuthenticatedUser user)
+    {
+        switch (result.Outcome)
         {
-            await antiforgery.ValidateRequestAsync(HttpContext);
-            return null;
-        }
-        catch (AntiforgeryValidationException exception)
-        {
-            logger.LogWarning(exception, "{Operation} rejected because CSRF validation failed.", operation);
-            return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid CSRF token.");
+            case FindingChangeOutcome.Updated:
+                return Ok(result.Finding);
+            case FindingChangeOutcome.Invalid:
+                ModelState.AddModelError(result.Field ?? "", result.Message ?? "Invalid value.");
+                return ValidationProblem(ModelState);
+            case FindingChangeOutcome.Forbidden:
+                // A per-finding refusal, logged like the route-level ones (ASVS 7.2.2). Ids and role only.
+                logger.LogWarning(LoggingAuthorizationResultHandler.DeniedEvent,
+                    "Access denied to {Method} {Path} for user {UserId} with role {Role}: {Reason}.",
+                    Request.Method, Request.Path.Value, user.Id, user.Role, result.Message);
+                return Problem(statusCode: StatusCodes.Status403Forbidden,
+                    title: "You are not allowed to make this change to this finding.");
+            case FindingChangeOutcome.NotFound:
+                return Problem(statusCode: StatusCodes.Status404NotFound, title: "Finding not found.");
+            case FindingChangeOutcome.Conflict:
+                return Problem(statusCode: StatusCodes.Status409Conflict,
+                    title: "The finding was changed by someone else. Reload it and try again.");
+            default:
+                throw new InvalidOperationException($"Unexpected outcome {result.Outcome}.");
         }
     }
 }
