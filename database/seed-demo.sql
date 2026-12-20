@@ -12,6 +12,10 @@
 
 BEGIN;
 
+-- The audit trail is append-only. Only the table owner, in a transaction that sets this, may remove the old demo
+-- events; the chain is rebuilt at the end. The API's own database account can never do this.
+SET LOCAL vms.audit_maintenance = 'on';
+
 -- Remove earlier demo data. Demo findings are the ones reported by demo users.
 DELETE FROM finding_audit_events WHERE finding_id IN (
     SELECT f.id FROM findings f JOIN users u ON u.id = f.reported_by_user_id WHERE u.oidc_issuer = 'demo-seed');
@@ -25,7 +29,8 @@ DELETE FROM findings WHERE reported_by_user_id IN (SELECT id FROM users WHERE oi
 -- Real findings may have been assigned to demo users while trying things out.
 UPDATE findings SET assigned_to_user_id = NULL
     WHERE assigned_to_user_id IN (SELECT id FROM users WHERE oidc_issuer = 'demo-seed');
-UPDATE finding_audit_events SET actor_user_id = NULL
+-- Demo users can't sign in, so any event they are the actor of is demo data too.
+DELETE FROM finding_audit_events
     WHERE actor_user_id IN (SELECT id FROM users WHERE oidc_issuer = 'demo-seed');
 DELETE FROM users WHERE oidc_issuer = 'demo-seed';
 
@@ -113,6 +118,32 @@ CROSS JOIN (VALUES
      decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64'), 1)
 ) AS e(file_name, content_type, content, days_ago)
 WHERE f.title = 'SQL injection in login form';
+
+-- Audit events for the demo data: who created each finding, and who assigned the assigned ones.
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user', r.id, r.display_name, r.role, 'finding_created',
+       jsonb_build_object('finding', jsonb_build_object('title', f.title, 'severity', f.severity, 'asset', a.name)),
+       f.created_at
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN assets a ON a.id = f.asset_id
+ORDER BY f.created_at;
+
+INSERT INTO finding_audit_events (finding_id, actor_type, actor_user_id, actor_name, actor_role, action, details,
+                                  occurred_at)
+SELECT f.id, 'user', pm.id, pm.display_name, pm.role, 'assignee_changed',
+       jsonb_build_object('changes', jsonb_build_array(jsonb_build_object(
+           'field', 'assignedToUserId', 'to', f.assigned_to_user_id::text))),
+       f.created_at + interval '2 hours'
+FROM findings f
+JOIN users r ON r.id = f.reported_by_user_id AND r.oidc_issuer = 'demo-seed'
+JOIN users pm ON pm.oidc_issuer = 'demo-seed' AND pm.oidc_subject = 'demo-pm'
+WHERE f.assigned_to_user_id IS NOT NULL
+ORDER BY f.created_at;
+
+-- Removing the old demo events above left gaps in the hash chain; re-chain everything (owner-only function).
+SELECT finding_audit_events_rebuild_chain() AS audit_events_chained;
 
 COMMIT;
 

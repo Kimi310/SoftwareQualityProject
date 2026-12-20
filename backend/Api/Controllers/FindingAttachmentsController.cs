@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using Service.Attachments;
+using Service.Audit;
 using Service.Authorization;
 using Service.Dto;
 using Service.Interfaces;
@@ -92,7 +93,7 @@ public sealed class FindingAttachmentsController(
         var sha256 = Convert.ToHexStringLower(SHA256.HashData(content));
         var result = await attachments.AddAsync(findingId,
             new NewFindingAttachment(validation.FileName, validation.ContentType!, content, sha256),
-            user.Id, limits.MaxAttachmentsPerFinding, cancellationToken);
+            AuditActor.FromUser(user), limits.MaxAttachmentsPerFinding, cancellationToken);
 
         return result.Outcome switch
         {

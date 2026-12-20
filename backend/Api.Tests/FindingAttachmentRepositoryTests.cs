@@ -4,6 +4,7 @@ using Database.Entities;
 using Database.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Service.Audit;
 using Service.Dto;
 
 namespace Api.Tests;
@@ -68,7 +69,7 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
 
         AttachmentAddResult result;
         await using (var database = postgres.CreateContext())
-            result = await Repository(database).AddAsync(findingId, attachment, uploader, 20, default);
+            result = await Repository(database).AddAsync(findingId, attachment, Actor(uploader), 20, default);
 
         Assert.Equal(AttachmentAddOutcome.Added, result.Outcome);
         var summary = result.Attachment!;
@@ -87,11 +88,15 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
             Assert.Equal("text/plain; charset=utf-8", file.ContentType);
 
             var audit = Assert.Single(await database.FindingAuditEvents.AsNoTracking()
-                .Where(e => e.FindingId == findingId).ToListAsync());
-            Assert.Equal(FindingRepository.AttachmentAddedAction, audit.Action);
+                .Where(e => e.FindingId == findingId && e.Action == AuditActions.AttachmentAdded).ToListAsync());
             Assert.Equal(uploader, audit.ActorUserId);
+            Assert.Equal("analyst", audit.ActorRole);
             using var details = JsonDocument.Parse(audit.Details!);
-            Assert.Equal(attachment.Sha256, details.RootElement.GetProperty("newValue").GetProperty("Sha256").GetString());
+            var logged = details.RootElement.GetProperty("attachment");
+            Assert.Equal(summary.Id, logged.GetProperty("id").GetInt32());
+            Assert.Equal(attachment.Sha256, logged.GetProperty("sha256").GetString());
+            // The file's bytes never go into the trail.
+            Assert.False(logged.TryGetProperty("content", out _));
         }
     }
 
@@ -102,7 +107,7 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
         var (first, second) = (await AddFindingAsync(uploader), await AddFindingAsync(uploader));
 
         await using var database = postgres.CreateContext();
-        var added = await Repository(database).AddAsync(first, New("a.png", AttachmentValidatorTests.Png), uploader, 20, default);
+        var added = await Repository(database).AddAsync(first, New("a.png", AttachmentValidatorTests.Png), Actor(uploader), 20, default);
 
         Assert.NotNull(await Repository(database).GetFileAsync(first, added.Attachment!.Id, default));
         Assert.Null(await Repository(database).GetFileAsync(second, added.Attachment.Id, default));
@@ -117,7 +122,7 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
 
         Assert.Null(await Repository(database).ListAsync(int.MaxValue, default));
         var result = await Repository(database).AddAsync(int.MaxValue, New("a.txt", AttachmentValidatorTests.Text),
-            uploader, 20, default);
+            Actor(uploader), 20, default);
         Assert.Equal(AttachmentAddOutcome.NotFound, result.Outcome);
     }
 
@@ -131,7 +136,7 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
         {
             await using var database = postgres.CreateContext();
             return await Repository(database).AddAsync(findingId,
-                New($"scan{index}.txt", AttachmentValidatorTests.Text), uploader, 4, default);
+                New($"scan{index}.txt", AttachmentValidatorTests.Text), Actor(uploader), 4, default);
         }));
 
         Assert.Equal(4, results.Count(r => r.Outcome == AttachmentAddOutcome.Added));
@@ -158,6 +163,8 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
         new(name, name.EndsWith(".png") ? "image/png" : "text/plain; charset=utf-8", content,
             Convert.ToHexStringLower(SHA256.HashData(content)));
 
+    private static AuditActor Actor(int userId) => AuditActor.ForUser(userId, "Ada Analyst", "analyst");
+
     private static FindingAttachmentRepository Repository(Database.AppDbContext database) =>
         new(database, new FixedClock(Now));
 
@@ -178,7 +185,7 @@ public sealed class FindingAttachmentRepositoryTests(PostgresFixture postgres)
     {
         await using var database = postgres.CreateContext();
         var created = await new FindingRepository(database, new FixedClock(Now)).CreateAsync(
-            new NewFinding("Evidence test", "Description", "Website", "high"), reporter, null, default);
+            new NewFinding("Evidence test", "Description", "Website", "high"), Actor(reporter), null, default);
         return created.Id;
     }
 

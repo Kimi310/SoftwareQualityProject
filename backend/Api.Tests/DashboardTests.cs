@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Database.Repositories;
 using Moq;
+using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
 using Xunit;
@@ -169,12 +170,12 @@ public sealed class DashboardTests
         public int? LastPage { get; private set; }
 
         public Task<FindingSummary> CreateAsync(
-            NewFinding finding, int? reportedByUserId, string? reporterEmail, CancellationToken cancellationToken)
+            NewFinding finding, AuditActor actor, string? reporterEmail, CancellationToken cancellationToken)
         {
-            Created.Add((finding, reportedByUserId, reporterEmail));
+            Created.Add((finding, actor.UserId, reporterEmail));
             var summary = new FindingSummary(Created.Count, finding.Title, finding.AffectedAsset,
                 finding.Severity, DateOnly.FromDateTime(DateTime.UtcNow), "new",
-                reportedByUserId.HasValue ? "internal" : "external",
+                actor.UserId.HasValue ? "internal" : "external",
                 AssignedToUserId: null, AssignedToName: null, DueAt: null, IsOverdue: false);
             _summaries.Add(summary);
             return Task.FromResult(summary);
@@ -198,7 +199,7 @@ public sealed class DashboardTests
             Task.FromResult<FindingDetail?>(null);
 
         public Task<FindingAssignmentResult> UpdateAssignmentAsync(
-            int id, FindingAssignmentUpdate update, int actorUserId, CancellationToken cancellationToken) =>
+            int id, FindingAssignmentUpdate update, AuditActor actor, CancellationToken cancellationToken) =>
             Task.FromResult(FindingAssignmentResult.NotFound);
     }
 }

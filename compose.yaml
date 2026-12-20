@@ -38,6 +38,23 @@ services:
       database:
         condition: service_healthy
 
+  # Creates the API's least-privilege login role (vms_api) once the migrator has created its rights (vms_app).
+  db-roles:
+    image: postgres:16
+    command: ["sh", "-c", "psql -v ON_ERROR_STOP=1 -v api_password=\"$$API_DB_PASSWORD\" -f /scripts/api-role.sql"]
+    environment:
+      PGHOST: database
+      PGPORT: "5432"
+      PGDATABASE: ${POSTGRES_DB:-vulnerability_management}
+      PGUSER: ${POSTGRES_USER:-vms}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD in the root .env file}
+    volumes:
+      - ./database/api-role.sql:/scripts/api-role.sql:ro
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+
   api:
     build:
       context: backend
@@ -48,13 +65,14 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       Authentication__Oidc__ClientSecret: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in the root .env file}
       DataProtection__KeysPath: /var/lib/vms/keys
-      ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=${POSTGRES_USER:-vms};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}"
+      # Least privilege: not the database owner, so it can't change the schema or rewrite the audit trail.
+      ConnectionStrings__DefaultConnection: "Host=database;Port=5432;Database=${POSTGRES_DB:-vulnerability_management};Username=vms_api;Password=${API_DB_PASSWORD:?Set API_DB_PASSWORD in the root .env file}"
     volumes:
       - api_keys:/var/lib/vms/keys
     depends_on:
       keycloak:
         condition: service_started
-      migrator:
+      db-roles:
         condition: service_completed_successfully
 
   database:
