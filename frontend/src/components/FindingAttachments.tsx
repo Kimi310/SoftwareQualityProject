@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   allowedFileTypes, attachmentExtensions, downloadAttachment, downloadErrorMessage, formatBytes, loadAttachments,
-  maxAttachmentBytes, precheckAttachment, shortHash, uploadAttachment, uploadErrorMessage, type FindingAttachment,
+  precheckAttachment, shortHash, uploadAttachment, uploadErrorMessage, type FindingAttachment,
 } from '../findings/attachments'
 import { isoToDay } from '../findings/findings'
 import { Icon } from './Icon'
@@ -145,7 +145,7 @@ function UploadForm({ findingId, onUploaded }: Pick<ViewProps, 'findingId' | 'on
       onChange={event => choose(event.target.files?.[0] ?? null)} />
     {error
       ? <p className="field-error" id="attachment-error" role="alert">{error}</p>
-      : <p className="field-hint" id="attachment-hint">{allowedFileTypes}, up to {formatBytes(maxAttachmentBytes)}.</p>}
+      : <p className="field-hint" id="attachment-hint">{allowedFileTypes}.</p>}
     {uploaded && <p className="notice notice-success" role="status"><Icon name="check" />{uploaded}</p>}
     <button className="button-primary" type="submit" disabled={uploading || !file || !!error}>
       {uploading ? 'Uploading...' : 'Upload'}

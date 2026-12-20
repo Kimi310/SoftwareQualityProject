@@ -9,8 +9,6 @@ export type FindingAttachment = components['schemas']['FindingAttachmentSummary'
  * early feedback: the API checks the extension and the actual bytes again, and its answer is the one that counts.
  */
 export const attachmentExtensions = ['.png', '.jpg', '.jpeg', '.pdf', '.txt', '.log', '.csv', '.json', '.sarif', '.xml', '.nessus'] as const
-/** Matches the API's default Attachments:MaxFileSizeBytes. */
-export const maxAttachmentBytes = 10 * 1024 * 1024
 
 export const allowedFileTypes = 'PNG, JPEG, PDF or text scan output (.txt, .log, .csv, .json, .sarif, .xml, .nessus)'
 
@@ -21,7 +19,6 @@ export function precheckAttachment(file: Pick<File, 'name' | 'size'>): string | 
   if (!(attachmentExtensions as readonly string[]).includes(extension))
     return `This file type is not allowed. Attach ${allowedFileTypes}.`
   if (file.size === 0) return 'The file is empty.'
-  if (file.size > maxAttachmentBytes) return `The file is too large. Files can be at most ${formatBytes(maxAttachmentBytes)}.`
   return undefined
 }
 
@@ -48,13 +45,15 @@ export async function loadAttachments(findingId: number, signal?: AbortSignal) {
 
 export async function uploadAttachment(findingId: number, file: File) {
   const token = await requestToken()
-  const form = new FormData()
-  form.append('file', file, file.name)
   const { data } = await api.POST('/findings/{findingId}/attachments', {
     params: { path: { findingId } },
-    // The browser sets the multipart Content-Type with its boundary; the body goes out as built here.
-    body: form as never,
-    bodySerializer: body => body as unknown as FormData,
+    // OpenAPI represents binary fields as strings. Serialize the named file with its actual bytes.
+    body: { file: file.name },
+    bodySerializer: body => {
+      const form = new FormData()
+      form.append('file', file, body?.file ?? file.name)
+      return form
+    },
     headers: { 'X-CSRF-TOKEN': token },
     signal: AbortSignal.timeout(60000),
   })

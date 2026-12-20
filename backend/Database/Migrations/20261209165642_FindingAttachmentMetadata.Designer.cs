@@ -206,7 +206,7 @@ namespace Database.Migrations
                         {
                             t.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
 
-                            t.HasCheckConstraint("finding_attachments_size_check", "size_bytes > 0");
+                            t.HasCheckConstraint("finding_attachments_size_check", "size_bytes = octet_length(content)");
                         });
                 });
 

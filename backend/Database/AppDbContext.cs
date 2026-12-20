@@ -114,7 +114,7 @@ public partial class AppDbContext : DbContext
 
             entity.ToTable("finding_attachments", table =>
             {
-                table.HasCheckConstraint("finding_attachments_size_check", "size_bytes > 0");
+                table.HasCheckConstraint("finding_attachments_size_check", "size_bytes = octet_length(content)");
                 table.HasCheckConstraint("finding_attachments_sha256_check", "sha256 ~ '^[0-9a-f]{64}$'");
             });
 

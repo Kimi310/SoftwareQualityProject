@@ -147,7 +147,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 const fieldNames: Record<string, string> = {
-  assignedToUserId: 'assignee', dueAt: 'due date',
+  assignedToUserId: 'assignee', dueAt: 'due date', affectedAsset: 'asset',
 }
 
 export function fieldLabel(field: string) {

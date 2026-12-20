@@ -42,7 +42,7 @@ CREATE TABLE finding_attachments (
     file_name TEXT NOT NULL,
     content_type TEXT NOT NULL,
     content BYTEA NOT NULL,
-    size_bytes BIGINT NOT NULL CONSTRAINT finding_attachments_size_check CHECK (size_bytes > 0),
+    size_bytes BIGINT NOT NULL CONSTRAINT finding_attachments_size_check CHECK (size_bytes = octet_length(content)),
     sha256 CHAR(64) NOT NULL CONSTRAINT finding_attachments_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'),
     uploaded_by_user_id INTEGER REFERENCES users (id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
