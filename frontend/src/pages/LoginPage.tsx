@@ -32,7 +32,7 @@ export function LoginPage() {
                 <SignOutButton />
               </>}
               <a href={authUrl('/auth/login')} className="submit-btn">Sign in with Keycloak</a>
-              <Link to="/reporting">Report a vulnerability without signing in</Link>
+              {session.status === 'anonymous' && <Link to="/reporting">Report a vulnerability without signing in</Link>}
             </div>
           </div>
           <footer className="login-footer">

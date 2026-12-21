@@ -3,21 +3,23 @@ import './Navbar.css'
 import { canReadAuditTrail } from '../audit/permissions'
 import { useAuth } from '../auth/context'
 import { SignOutButton } from '../auth/SignOutButton'
+import { canViewFindings } from '../findings/findings'
 import { Icon } from './Icon'
 
-const links = [
+const internalLinks = [
   { to: '/', label: 'Dashboard', icon: 'dashboard' },
   { to: '/findings', label: 'Findings', icon: 'shield' },
-  { to: '/reporting', label: 'Reporting', icon: 'report' },
 ] as const
 
-/** Only for PMs and auditors: everyone else gets no link to the audit trail at all. */
+const reportingLink = { to: '/reporting', label: 'Reporting', icon: 'report' } as const
 const auditLink = { to: '/audit', label: 'Audit trail', icon: 'history' } as const
 
 export function Navbar() {
   const { session } = useAuth()
-  const visibleLinks = session.status === 'authenticated' && canReadAuditTrail(session.user.role)
-    ? [...links, auditLink] : links
+  const visibleLinks = []
+  if (session.status === 'anonymous') visibleLinks.push(reportingLink)
+  if (canViewFindings(session.user?.role)) visibleLinks.push(...internalLinks)
+  if (canReadAuditTrail(session.user?.role)) visibleLinks.push(auditLink)
   const displayName = session.user?.displayName || session.user?.username || 'User'
   const initials = displayName.trim().split(/\s+/).slice(0, 2).map(name => name[0]).join('')
   return (
@@ -27,7 +29,7 @@ export function Navbar() {
           <span className="navbar-mark" aria-hidden="true">V</span>
           <span><strong>Vulnerability<span>Control</span></strong><small>Group B</small></span>
         </Link>
-        <nav className="navbar-links" aria-label="Main navigation">
+        {visibleLinks.length > 0 && <nav className="navbar-links" aria-label="Main navigation">
           {visibleLinks.map((link) => (
             <NavLink
               key={link.to}
@@ -38,7 +40,7 @@ export function Navbar() {
               <Icon name={link.icon} />{link.label}
             </NavLink>
           ))}
-        </nav>
+        </nav>}
         <div className="navbar-account">
           {session.status === 'authenticated' && <div className="navbar-user">
             <span className="navbar-avatar" aria-hidden="true">{initials}</span>

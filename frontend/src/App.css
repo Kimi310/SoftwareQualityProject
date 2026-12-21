@@ -108,7 +108,6 @@
 .dashboard-intro { margin-bottom: 28px; padding: 36px; border-top: 3px solid var(--brand); }
 .dashboard-intro p { max-width: 600px; }
 .dashboard-intro .button { margin-top: 24px; }
-.workspace-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .workspace-card { padding: 28px; }
 .workspace-card > svg { color: var(--accent); margin-bottom: 24px; }
 .workspace-card p { margin-bottom: 24px; }
@@ -117,6 +116,5 @@
 @media (max-width: 640px) {
   .page-heading { align-items: flex-start; flex-direction: column; gap: 20px; }
   .page-heading > button { width: 100%; }
-  .workspace-cards { grid-template-columns: 1fr; gap: 16px; }
   .dashboard-intro, .workspace-card { padding: 24px; }
 }

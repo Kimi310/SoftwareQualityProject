@@ -456,6 +456,19 @@ public sealed class AuthenticationTests : IClassFixture<AuthenticationApplicatio
 
 public sealed class AuthenticationApplication : WebApplicationFactory<Program>
 {
+    internal static string SessionCookie(WebApplicationFactory<Program> application, string role)
+    {
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim("iss", "https://identity.example.test"), new Claim("sub", "finding-test"),
+            new Claim("role", role)
+        ], "test", "sub", "role"));
+        var options = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var ticket = new AuthenticationTicket(principal, CookieAuthenticationDefaults.AuthenticationScheme);
+        return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
+    }
+
     public const string FrontendUrl = "https://frontend.example.test/";
     public string[] Roles { get; init; } = [];
     private readonly RsaSecurityKey _signingKey = new(RSA.Create(2048)) { KeyId = "test-key" };

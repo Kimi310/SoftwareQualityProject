@@ -59,20 +59,12 @@ export function DashboardPage() {
 
       {summary && <DashboardView summary={summary} />}
 
-      <div className="workspace-cards">
-        <article className="panel workspace-card">
-          <Icon name="shield" size={26} />
-          <h2>Your finding register</h2>
-          <p>See reported vulnerabilities with their affected components, severity, and current status.</p>
-          {canView && <Link to="/findings">View findings <Icon name="arrow" size={15} /></Link>}
-        </article>
-        <article className="panel workspace-card">
-          <Icon name="report" size={26} />
-          <h2>See something? Report it.</h2>
-          <p>Share a vulnerability through the public reporting form.</p>
-          <Link to="/reporting">Report a vulnerability <Icon name="arrow" size={15} /></Link>
-        </article>
-      </div>
+      <article className="panel workspace-card">
+        <Icon name="shield" size={26} />
+        <h2>Your finding register</h2>
+        <p>See reported vulnerabilities with their affected components, severity, and current status.</p>
+        <Link to="/findings">View findings <Icon name="arrow" size={15} /></Link>
+      </article>
     </section>
   )
 }

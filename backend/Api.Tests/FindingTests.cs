@@ -1,18 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using Api.Dto;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Options;
 using Service.Audit;
 using Service.Dto;
 using Service.Interfaces;
+using static Api.Tests.AuthenticationApplication;
 
 namespace Api.Tests;
 
@@ -436,19 +433,6 @@ public sealed class FindingTests
         {
             BaseAddress = new Uri("https://api.example.test"), AllowAutoRedirect = false, HandleCookies = false
         });
-
-    private static string SessionCookie(WebApplicationFactory<Program> application, string role)
-    {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim("iss", "https://identity.example.test"), new Claim("sub", "finding-test"),
-            new Claim("role", role)
-        ], "test", "sub", "role"));
-        var options = application.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-            .Get(CookieAuthenticationDefaults.AuthenticationScheme);
-        var ticket = new AuthenticationTicket(principal, CookieAuthenticationDefaults.AuthenticationScheme);
-        return $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}";
-    }
 
     private static async Task<HttpRequestMessage> Submission(
         WebApplicationFactory<Program> application, HttpClient client, string? role, object body,

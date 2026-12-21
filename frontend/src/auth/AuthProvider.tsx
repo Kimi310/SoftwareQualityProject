@@ -28,7 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attempt])
 
   const refresh = useCallback(() => {
-    setSession({ status: 'loading', user: null, error: null })
+    setSession(current => current.status === 'error' ? { status: 'loading', user: null, error: null } : current)
     setAttempt(value => value + 1)
   }, [])
 

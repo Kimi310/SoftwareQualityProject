@@ -26,7 +26,6 @@ export function validateReport(report: Partial<PublicReport>, mode: 'public' | '
 export async function submitReport(report: PublicReport) {
   await api.POST('/public/reports', {
     body: report,
-    credentials: 'omit',
     signal: AbortSignal.timeout(15000),
   })
 }

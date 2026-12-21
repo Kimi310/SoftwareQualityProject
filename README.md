@@ -183,7 +183,8 @@ The form collects a title (200 characters), description (10,000), affected
 asset/component (200), severity (`critical`, `high`, `medium`, or `low`), and
 contact email (254). React and the API validate required fields and input limits.
 
-`POST /public/reports` accepts a JSON body with `title`, `description`,
+`POST /public/reports` accepts anonymous requests only. Requests with a valid
+session cookie return `403` without saving a report. The JSON body contains `title`, `description`,
 `affectedAsset`, `severity`, and `reporterEmail`. The API saves the finding with
 status `new`, source `external`, and the current UTC date as its discovery date.
 The affected asset is saved as a new, unverified asset name for later triage;
@@ -201,9 +202,10 @@ IP per ten-minute window, with no queue. Excess requests return `429` and
 `Retry-After`. Limits are in-memory for a single API instance and reset on restart;
 multi-instance deployments need shared or gateway-level abuse controls. Behind
 a proxy, configure trusted proxy forwarding before using client IPs for limits.
-The frontend omits authentication cookies on this public request; HTML form
-content types are rejected, so this endpoint does not require the authenticated
-session's CSRF token. Use HTTPS in production to protect report details and email.
+React shows the form only to anonymous visitors and redirects signed-in users
+to `/`. The shared client sends any existing session cookie so the API can
+reject authenticated submissions even if the session changed in another tab.
+Use HTTPS in production to protect report details and email.
 
 ### Manual finding creation
 
@@ -249,6 +251,7 @@ are accepted as one role. `/auth/me` returns the synchronized application role.
 
 | Policy | Allowed roles |
 |--------|---------------|
+| `SubmitPublicReport` | anonymous only |
 | `ViewFindings` | analyst, developer, pm, auditor |
 | `CreateFinding` | analyst, pm |
 | `UpdateFinding` | analyst, developer, pm |
@@ -260,9 +263,10 @@ are accepted as one role. `/auth/me` returns the synchronized application role.
 Finding creation and listing apply `CreateFinding` and `ViewFindings` respectively.
 Future business controller actions must explicitly apply the relevant policy,
 for example `[Authorize(Policy = ApplicationPolicies.CreateFinding)]`.
-Developer updates must additionally restrict editable fields to the status and
-details permitted by the specification. The remaining policies do not implement
-finding updates, assignment, or user-management APIs or their field-level rules.
+Analysts and PMs can edit and assign any finding and set its due date.
+Developers can change status and details only on findings assigned to them.
+Only PMs can accept risk. Evidence uploads use `UpdateFinding` without an
+ownership restriction. Auditors have read-only access, including finding history.
 
 Sign out and sign in again after configuring or changing roles. Role claims
 are a snapshot in the one-hour cookie, so an existing session does not

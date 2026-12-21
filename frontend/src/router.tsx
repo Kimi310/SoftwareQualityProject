@@ -8,8 +8,9 @@ import { FindingsPage } from './pages/FindingsPage'
 import { FindingDetailPage } from './pages/FindingDetailPage'
 import { ReportingPage } from './pages/ReportingPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { RequireAuth } from './auth/RequireAuth'
+import { SessionRoute } from './auth/SessionRoute'
 import { RequireRole } from './auth/RequireRole'
+import { canViewFindings } from './findings/findings'
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -17,11 +18,16 @@ export const router = createBrowserRouter([
     element: <AppLayout />,
     children: [
       {
-        element: <RequireAuth />,
+        element: <SessionRoute access="authenticated" />,
         children: [
           { path: '/', element: <DashboardPage /> },
-          { path: '/findings', element: <FindingsPage /> },
-          { path: '/findings/:id', element: <FindingDetailPage /> },
+          {
+            element: <RequireRole allowed={canViewFindings} />,
+            children: [
+              { path: '/findings', element: <FindingsPage /> },
+              { path: '/findings/:id', element: <FindingDetailPage /> },
+            ],
+          },
           // PMs and auditors only. Anyone else gets "Page not found" and never loads the page (AuditTrailRoute).
           {
             element: <RequireRole allowed={canReadAuditTrail} />,
@@ -29,7 +35,10 @@ export const router = createBrowserRouter([
           },
         ],
       },
-      { path: '/reporting', element: <ReportingPage /> },
+      {
+        element: <SessionRoute access="anonymous" />,
+        children: [{ path: '/reporting', element: <ReportingPage /> }],
+      },
     ],
   },
   { path: '*', element: <NotFoundPage /> },
