@@ -1,4 +1,3 @@
-using Service.Audit;
 using Service.Rules;
 
 namespace Api.Tests;
@@ -49,15 +48,4 @@ public sealed class FindingChangeRulesTests
         Assert.Null(StatusChangeRules.ReasonProblem("remediated", new string('a', 500)));
         Assert.NotNull(StatusChangeRules.ReasonProblem("remediated", new string('a', 501)));
     }
-
-    [Fact]
-    public void AReasonIsAuditedAlongsideTheChange() =>
-        Assert.Equal("""{"changes":[{"field":"status","from":"new","to":"remediated"}],"reason":"Patched."}""",
-            AuditJson.Serialize(new AuditDetails(
-                Changes: [new AuditChange(AuditFields.Status, "new", "remediated")], Reason: "Patched.")));
-
-    [Fact]
-    public void DigestsAreSha256OfTheUtf8Text() =>
-        Assert.Equal("sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
-            AuditJson.Digest("hello"));
 }

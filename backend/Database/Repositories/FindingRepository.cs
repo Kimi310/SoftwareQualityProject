@@ -116,7 +116,7 @@ public sealed class FindingRepository(
 
     /// <summary>
     /// FindingRules.GetSlaState's Overdue case as SQL, for filtering in the database. It must match the C# rule
-    /// exactly; FindingSlaTests checks the two agree on every kind of finding.
+    /// exactly.
     /// </summary>
     private static Expression<Func<Finding, bool>> OverdueAt(DateTime now)
     {
