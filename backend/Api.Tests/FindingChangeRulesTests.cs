@@ -16,36 +16,69 @@ public sealed class FindingChangeRulesTests
     [InlineData("auditor", 1, 1, false)]
     [InlineData("pending", 1, 1, false)]
     [InlineData(null, 1, 1, false)]
-    public void WhoMayChangeAFinding(string? role, int? userId, int? assignee, bool allowed) =>
-        Assert.Equal(allowed, FindingPermissions.CanChange(role, userId, assignee));
-
-    [Fact]
-    public void OnlyPmsMayAcceptARisk()
+    public void WhoMayChangeAFinding(string? role, int? userId, int? assignee, bool expected)
     {
-        foreach (var status in FindingStatuses.All)
-        foreach (var role in new[] { "analyst", "developer", "pm" })
-        {
-            var expected = status != FindingStatuses.AcceptedRisk || role == "pm";
-            Assert.Equal(expected, FindingPermissions.CanSetStatus(role, status));
-        }
+        var result = FindingPermissions.CanChange(role, userId, assignee);
+
+        Assert.Equal(expected, result);
     }
 
     [Theory]
-    [InlineData("remediated", null, false)]
-    [InlineData("accepted risk", null, false)]
-    [InlineData("remediated", "Fixed in 2.4.1.", true)]
-    [InlineData("triaged", null, true)]
-    [InlineData("in progress", "Picked up.", true)]
-    [InlineData("remediated", "Line one\nline two\ttabbed", true)]
-    [InlineData("remediated", "Fake \u001b[31mred\u001b[0m", false)]
-    [InlineData("remediated", "Null\0byte", false)]
-    public void ReasonRules(string status, string? reason, bool ok) =>
-        Assert.Equal(ok, StatusChangeRules.ReasonProblem(status, reason) is null);
-
-    [Fact]
-    public void ReasonsHaveALimit()
+    [InlineData("analyst", false)]
+    [InlineData("developer", false)]
+    [InlineData("pm", true)]
+    public void OnlyPmsMayAcceptARisk(string role, bool expected)
     {
-        Assert.Null(StatusChangeRules.ReasonProblem("remediated", new string('a', 500)));
-        Assert.NotNull(StatusChangeRules.ReasonProblem("remediated", new string('a', 501)));
+        var result = FindingPermissions.CanSetStatus(role, "accepted risk");
+
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData("analyst", "new")]
+    [InlineData("analyst", "triaged")]
+    [InlineData("analyst", "in progress")]
+    [InlineData("analyst", "remediated")]
+    [InlineData("developer", "new")]
+    [InlineData("developer", "triaged")]
+    [InlineData("developer", "in progress")]
+    [InlineData("developer", "remediated")]
+    [InlineData("pm", "new")]
+    [InlineData("pm", "triaged")]
+    [InlineData("pm", "in progress")]
+    [InlineData("pm", "remediated")]
+    public void OtherStatusesDoNotRequirePmApproval(string role, string status)
+    {
+        var result = FindingPermissions.CanSetStatus(role, status);
+
+        Assert.True(result);
+    }
+
+    [Theory]
+    [InlineData("remediated", null, "Give a reason for closing this finding.")]
+    [InlineData("accepted risk", null, "Give a reason for closing this finding.")]
+    [InlineData("remediated", "Fixed in 2.4.1.", null)]
+    [InlineData("triaged", null, null)]
+    [InlineData("in progress", "Picked up.", null)]
+    [InlineData("remediated", "Line one\nline two\ttabbed", null)]
+    [InlineData("remediated", "Fake \u001b[31mred\u001b[0m", "The reason can't contain control characters.")]
+    [InlineData("remediated", "Null\0byte", "The reason can't contain control characters.")]
+    public void ReasonsAreValidatedForTheRequestedStatus(string status, string? reason, string? expectedProblem)
+    {
+        var result = StatusChangeRules.ReasonProblem(status, reason);
+
+        Assert.Equal(expectedProblem, result);
+    }
+
+    [Theory]
+    [InlineData(500, null)]
+    [InlineData(501, "The reason can be at most 500 characters.")]
+    public void ReasonsHaveALimit(int length, string? expectedProblem)
+    {
+        var reason = new string('a', length);
+
+        var result = StatusChangeRules.ReasonProblem("remediated", reason);
+
+        Assert.Equal(expectedProblem, result);
     }
 }

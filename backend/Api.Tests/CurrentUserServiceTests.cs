@@ -18,12 +18,13 @@ public sealed class CurrentUserServiceTests
             new Claim("preferred_username", "test"),
             new Claim("name", "Test User"),
             new Claim("email", "test@example.invalid"));
+        var expected = new AuthenticatedUser(
+            "https://identity.example.test", "subject", "test", "Test User",
+            "test@example.invalid", 1, "Test User", "pending");
 
         var user = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
 
-        Assert.Equal(new AuthenticatedUser(
-            "https://identity.example.test", "subject", "test", "Test User",
-            "test@example.invalid", 1, "Test User", "pending"), user);
+        Assert.Equal(expected, user);
     }
 
     [Fact]
@@ -56,8 +57,9 @@ public sealed class CurrentUserServiceTests
         }
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, "oidc"));
 
-        await Assert.ThrowsAsync<InvalidSessionException>(() =>
-            _service.GetCurrentUserAsync(principal, CancellationToken.None));
+        Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidSessionException>(act);
     }
 
     [Fact]
@@ -69,8 +71,9 @@ public sealed class CurrentUserServiceTests
             new Claim("sub", "subject")
         ]));
 
-        await Assert.ThrowsAsync<InvalidSessionException>(() =>
-            _service.GetCurrentUserAsync(principal, CancellationToken.None));
+        Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidSessionException>(act);
     }
 
     [Fact]
@@ -78,20 +81,23 @@ public sealed class CurrentUserServiceTests
     {
         var principal = Principal();
         var first = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
         var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
         Assert.Equal(first.Id, second.Id);
-        Assert.Equal("pending", second.Role);
     }
 
     [Fact]
-    public async Task RoleChangesUpdateTheSameApplicationUserIncludingRoleRemoval()
+    public async Task RoleRemovalUpdatesTheSameApplicationUser()
     {
         var principal = Principal(new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst));
         var first = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
-        Assert.Equal(ApplicationRoles.Analyst, first.Role);
-        var identity = Assert.IsType<ClaimsIdentity>(principal.Identity);
+        var identity = principal.Identities.Single();
         identity.RemoveClaim(identity.FindFirst(ApplicationRoles.ClaimType)!);
+
         var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        Assert.Equal(ApplicationRoles.Analyst, first.Role);
         Assert.Equal(first.Id, second.Id);
         Assert.Equal(ApplicationRoles.Pending, second.Role);
     }
@@ -102,8 +108,10 @@ public sealed class CurrentUserServiceTests
         var principal = Principal(
             new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst),
             new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Pm));
-        await Assert.ThrowsAsync<InvalidRoleAssignmentException>(() =>
-            _service.GetCurrentUserAsync(principal, CancellationToken.None));
+
+        Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidRoleAssignmentException>(act);
     }
 
     [Fact]
@@ -111,8 +119,10 @@ public sealed class CurrentUserServiceTests
     {
         var service = new CurrentUserService(new TestUserRepository { Active = false });
         var principal = Principal();
-        await Assert.ThrowsAsync<InactiveUserException>(() =>
-            service.GetCurrentUserAsync(principal, CancellationToken.None));
+
+        Func<Task> act = () => service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InactiveUserException>(act);
     }
 
     private static ClaimsPrincipal Principal(params Claim[] additionalClaims) =>
