@@ -91,9 +91,9 @@ public sealed class FindingRulesTests
     [InlineData(1, true)]
     [InlineData(0, false)]
     [InlineData(-1, false)]
-    public void DueDateMustBeInTheFuture(int secondsFromNow, bool expected)
+    public void DueDateMustBeInTheFuture(int ticksFromNow, bool expected)
     {
-        var dueAt = Now.AddSeconds(secondsFromNow);
+        var dueAt = Now.AddTicks(ticksFromNow);
         var discoveryDate = new DateOnly(2026, 11, 1);
 
         var result = FindingRules.IsValidDueDate(dueAt, discoveryDate, Now);
@@ -104,11 +104,12 @@ public sealed class FindingRulesTests
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
-    public void DueDateMustNotPrecedeDiscovery(int secondsFromDiscovery, bool expected)
+    [InlineData(1, true)]
+    public void DueDateMustNotPrecedeDiscovery(int ticksFromDiscovery, bool expected)
     {
         var discoveryDate = new DateOnly(2027, 2, 1);
         var discoveryMidnight = new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
-        var dueAt = discoveryMidnight.AddSeconds(secondsFromDiscovery);
+        var dueAt = discoveryMidnight.AddTicks(ticksFromDiscovery);
 
         var result = FindingRules.IsValidDueDate(dueAt, discoveryDate, Now);
 
