@@ -99,6 +99,16 @@ public sealed class CurrentUserServiceTests
     }
 
     [Fact]
+    public async Task RejectsPrincipalsWithoutAnIdentity()
+    {
+        var principal = new ClaimsPrincipal();
+
+        Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidSessionException>(act);
+    }
+
+    [Fact]
     public async Task RepeatedSignInKeepsTheSameApplicationId()
     {
         var principal = Principal();
