@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Service.Dto;
 using Service.Interfaces;
 
@@ -6,22 +5,20 @@ namespace Api.Tests;
 
 public sealed class TestUserRepository : IUserRepository
 {
-    private readonly ConcurrentDictionary<(string, string), ApplicationUser> _users = new();
-    private int _nextId;
+    private readonly Dictionary<(string, string), ApplicationUser> _users = new();
     public bool Active { get; set; } = true;
 
     public Task<ApplicationUser> GetOrCreateAsync(
         string issuer, string subject, string displayName, string role, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var user = _users.AddOrUpdate((issuer, subject),
-            _ => new ApplicationUser(Interlocked.Increment(ref _nextId), displayName, role, Active),
-            (_, existing) => existing with { DisplayName = displayName, Role = role, IsActive = Active });
+        var key = (issuer, subject);
+        var id = _users.TryGetValue(key, out var existing) ? existing.Id : _users.Count + 1;
+        var user = new ApplicationUser(id, displayName, role, Active);
+        _users[key] = user;
         return Task.FromResult(user);
     }
 
-    public List<AssignableUser> Assignable { get; } = [];
-
     public Task<IReadOnlyList<AssignableUser>> ListAssignableAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<AssignableUser>>(Assignable);
+        throw new NotSupportedException();
 }

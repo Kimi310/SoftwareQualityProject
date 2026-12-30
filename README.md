@@ -386,27 +386,42 @@ are applied automatically when the API starts in Development.
 ## CI/CD
 
 `.github\workflows\ci.yml` runs on every push, pull request, and manual dispatch.
-It installs dependencies, lints the frontend, runs frontend and backend tests,
+It installs dependencies, lints the frontend, runs backend unit tests,
 builds both projects, and builds all three application container images.
 
-Frontend tests use Vitest (`npm test` from `frontend`) and cover session
-initialization, anonymous/error handling, and CSRF-protected logout navigation.
-Add `*.test.ts` or `*.test.tsx` files for further coverage. Backend
-tests run through `dotnet test Backend.slnx` from `backend`. `Api.Tests` exercises
-cookie authentication, OIDC challenges, CSRF-protected logout, and CORS with
-in-memory test hosting and static identity-provider metadata. It also covers
-service-layer identity validation, user linking, inactive-account rejection, and
-injected service delegation using an in-memory repository substitute. Add future test
-projects to that solution so CI discovers them. Test failures block publishing.
-These tests do not need a database, running Keycloak, or `.env` file.
+The Software Quality project focuses on topics **1 (testability and unit test
+design), 5 (black-box techniques), and 6 (white-box techniques)**. The existing
+`backend\Api.Tests` project now contains only three focused xUnit test classes:
 
-The DAST job scans a disposable Compose stack and blocks publishing on
-High-severity findings or scan/setup errors. Medium/Low findings remain in the
-uploaded reports. Its Keycloak bootstrap credentials and OIDC client-secret
-placeholder are generated per run. It does not configure a realm or log in, so
-DAST coverage remains unauthenticated and does not cover protected business
-features. ZAP uses host networking and listens on proxy port `8090` to avoid
-conflicting with the API on port `8080`; scan target URLs are unchanged.
+| Test class | Focus |
+|------------|-------|
+| `FindingRulesTests` | SLA states, deadline boundaries, due-date validation, and compliance calculations |
+| `FindingChangeRulesTests` | Role/assignment decision tables, closing reasons, and reason-length boundaries |
+| `CurrentUserServiceTests` | Identity validation and service behavior using an injected in-memory repository fake |
+
+Run the entire test suite from `backend`:
+
+    dotnet test Backend.slnx
+
+The test project references only `Service`; it needs the .NET SDK, not Docker,
+PostgreSQL, Keycloak, or an `.env` file. Fixed dates are paired with an explicit
+test-controlled current time. No HTTP hosting, browser setup, or category filters
+are needed.
+
+Collect line and branch coverage for white-box analysis:
+
+    dotnet test Backend.slnx --collect:"XPlat Code Coverage"
+
+The collector writes `coverage.cobertura.xml` under `Api.Tests\TestResults`.
+Evaluate the selected rules and service, not whole-application coverage. Boundary
+and equivalence-class inputs and role/assignment combinations support black-box
+test design; inspecting decisions and coverage supports white-box test design.
+
+HTTP, database, frontend, attachment, audit, and DAST suites have been removed
+from this course-project baseline. This intentionally reduces regression coverage;
+the remaining tests do not establish end-to-end or production security assurance.
+Frontend lint/build checks and application container builds remain in CI. Unit-test
+failures block publishing.
 
 After all checks pass on `master` (push or manual dispatch), CI publishes:
 

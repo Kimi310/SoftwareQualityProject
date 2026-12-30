@@ -2,6 +2,10 @@
 
 Generated from Trello board export analysis and codebase inspection (2026-11-21)
 
+Historical snapshot: the Software Quality course-project baseline now keeps only
+focused backend unit tests. See README.md for the current test scope and commands;
+the frontend/integration tests and ZAP pipeline mentioned below have been removed.
+
 ## Summary
 
 | Category | Cards | Implemented | Partial | Not Started |
