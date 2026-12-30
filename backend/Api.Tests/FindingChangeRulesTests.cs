@@ -8,14 +8,17 @@ public sealed class FindingChangeRulesTests
     [Theory]
     [InlineData("analyst", 1, null, true)]
     [InlineData("analyst", 1, 2, true)]
+    [InlineData("pm", 1, null, true)]
     [InlineData("pm", 1, 2, true)]
     [InlineData("developer", 1, 1, true)]
     [InlineData("developer", 1, 2, false)]
     [InlineData("developer", 1, null, false)]
+    [InlineData("developer", null, 1, false)]
     [InlineData("developer", null, null, false)]
     [InlineData("auditor", 1, 1, false)]
     [InlineData("pending", 1, 1, false)]
     [InlineData(null, 1, 1, false)]
+    [InlineData("unknown", 1, 1, false)]
     public void WhoMayChangeAFinding(string? role, int? userId, int? assignee, bool expected)
     {
         var result = FindingPermissions.CanChange(role, userId, assignee);
