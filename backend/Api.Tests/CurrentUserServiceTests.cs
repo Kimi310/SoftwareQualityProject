@@ -14,14 +14,10 @@ public sealed class CurrentUserServiceTests
     [Fact]
     public async Task MapsAuthenticatedOidcIdentity()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim("iss", "https://identity.example.test"),
-            new Claim("sub", "subject"),
+        var principal = Principal(
             new Claim("preferred_username", "test"),
             new Claim("name", "Test User"),
-            new Claim("email", "test@example.invalid")
-        ], "oidc"));
+            new Claim("email", "test@example.invalid"));
 
         var user = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
 
@@ -33,11 +29,7 @@ public sealed class CurrentUserServiceTests
     [Fact]
     public async Task OptionalProfileClaimsAreNotRequired()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-        [
-            new Claim("iss", "https://identity.example.test"),
-            new Claim("sub", "subject")
-        ], "oidc"));
+        var principal = Principal();
 
         var user = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
 
@@ -84,8 +76,7 @@ public sealed class CurrentUserServiceTests
     [Fact]
     public async Task RepeatedSignInKeepsTheSameApplicationId()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject")], "oidc"));
+        var principal = Principal();
         var first = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
         var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
         Assert.Equal(first.Id, second.Id);
@@ -95,12 +86,10 @@ public sealed class CurrentUserServiceTests
     [Fact]
     public async Task RoleChangesUpdateTheSameApplicationUserIncludingRoleRemoval()
     {
-        var identity = new ClaimsIdentity(
-            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject"),
-                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst)], "oidc");
-        var principal = new ClaimsPrincipal(identity);
+        var principal = Principal(new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst));
         var first = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
         Assert.Equal(ApplicationRoles.Analyst, first.Role);
+        var identity = Assert.IsType<ClaimsIdentity>(principal.Identity);
         identity.RemoveClaim(identity.FindFirst(ApplicationRoles.ClaimType)!);
         var second = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
         Assert.Equal(first.Id, second.Id);
@@ -110,10 +99,9 @@ public sealed class CurrentUserServiceTests
     [Fact]
     public async Task ConflictingRecognizedRolesAreRejected()
     {
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject"),
-                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst),
-                new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Pm)], "oidc"));
+        var principal = Principal(
+            new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Analyst),
+            new Claim(ApplicationRoles.ClaimType, ApplicationRoles.Pm));
         await Assert.ThrowsAsync<InvalidRoleAssignmentException>(() =>
             _service.GetCurrentUserAsync(principal, CancellationToken.None));
     }
@@ -122,9 +110,16 @@ public sealed class CurrentUserServiceTests
     public async Task InactiveUsersAreDenied()
     {
         var service = new CurrentUserService(new TestUserRepository { Active = false });
-        var principal = new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("iss", "https://identity.example.test"), new Claim("sub", "subject")], "oidc"));
+        var principal = Principal();
         await Assert.ThrowsAsync<InactiveUserException>(() =>
             service.GetCurrentUserAsync(principal, CancellationToken.None));
     }
+
+    private static ClaimsPrincipal Principal(params Claim[] additionalClaims) =>
+        new(new ClaimsIdentity(
+        [
+            new Claim("iss", "https://identity.example.test"),
+            new Claim("sub", "subject"),
+            .. additionalClaims
+        ], "oidc"));
 }
