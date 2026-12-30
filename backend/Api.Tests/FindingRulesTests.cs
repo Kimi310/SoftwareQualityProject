@@ -44,9 +44,11 @@ public sealed class FindingRulesTests
     [Theory]
     [InlineData(3, 1, 75)]
     [InlineData(199, 1, 99)]
+    [InlineData(1, 199, 0)]
     [InlineData(1, 2, 33)]
-    [InlineData(5, 0, 100)]
-    [InlineData(0, 4, 0)]
+    [InlineData(2, 1, 66)]
+    [InlineData(1, 0, 100)]
+    [InlineData(0, 1, 0)]
     public void ComplianceIsRoundedDown(int onTrack, int overdue, int expected)
     {
         var result = FindingRules.CompliancePercent(onTrack, overdue);
