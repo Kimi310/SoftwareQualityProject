@@ -408,14 +408,355 @@ PostgreSQL, Keycloak, or an `.env` file. Fixed dates are paired with an explicit
 test-controlled current time. No HTTP hosting, browser setup, or category filters
 are needed.
 
-Collect line and branch coverage for white-box analysis:
+### Black-box testing - Part 1: SLA classification
+
+Scope: `FindingRules.GetSlaState` only. Expected results come from the agreed
+course-project requirements: closed findings are never overdue (`SLA-01`), open
+findings without a due date have no SLA target (`SLA-02`), and an open finding
+becomes overdue strictly after its deadline (`SLA-03`). These tests use only the
+public inputs and returned state, not the method's internal decisions.
+
+**Equivalence partitioning:** choose representative valid inputs from each
+behavioral class instead of testing every status/date combination.
+
+| Requirement | Input partition | Representative inputs | Expected state |
+|-------------|-----------------|-----------------------|----------------|
+| SLA-01 | Closed finding | Each of `remediated` and `accepted risk`, with a past, missing, or future due date | `Closed` |
+| SLA-02 | Open finding without a deadline | `new` or `in progress`, no due date | `NoDueDate` |
+| SLA-03 | Open finding with an expired deadline | `triaged`, due one minute before now | `Overdue` |
+| SLA-03 | Open finding whose deadline has not passed | `new` due now, or `in progress` due one hour later | `OnTrack` |
+
+These cases are implemented by `FindingRulesTests.EveryFindingHasOneSlaState`.
+The closed-finding cases check that a missing or expired deadline must not
+override the closed state.
+
+**Boundary-value analysis:** hold the due date fixed and place the current time
+immediately before, exactly at, and immediately after it.
+
+| Requirement | Current time relative to deadline | Expected state for an open finding |
+|-------------|-----------------------------------|------------------------------------|
+| SLA-03 | One tick before | `OnTrack` |
+| SLA-03 | Exactly at the deadline | `OnTrack` |
+| SLA-03 | One tick after | `Overdue` |
+
+These cases are implemented by `FindingRulesTests.OverdueStartsOnlyAfterTheDeadline`.
+One .NET tick is 100 nanoseconds. Both test methods use a fixed UTC time; they
+never wait for real time to pass. Invalid status strings are outside this method's
+valid-input contract and are checked separately by the status-validation tests.
+
+Run the containing test class from `backend`:
+
+    dotnet test Backend.slnx --filter "FullyQualifiedName~FindingRulesTests"
+
+This part does not change due-date validation, compliance, permissions, or reason
+validation; their black-box design will be addressed separately.
+
+### Black-box testing - Part 2: due-date validation
+
+Scope: `FindingRules.IsValidDueDate`. Requirement `DATE-01` says a new due date
+must be strictly after the current time and must not precede the discovery
+date's midnight UTC. Equality is rejected at the current-time boundary but
+accepted at the discovery boundary, provided the due date is still in the future.
+
+**Equivalence partitioning:**
+
+| Requirement | Input partition | Expected result |
+|-------------|-----------------|-----------------|
+| DATE-01 | Due date at or before now | Invalid |
+| DATE-01 | Future due date before discovery midnight | Invalid |
+| DATE-01 | Future due date at or after discovery midnight | Valid |
+
+**Boundary-value analysis:** test immediately below, at, and immediately above
+each boundary. Keep the other requirement satisfied to isolate the behavior.
+
+| Existing test method | Due date | Other input held valid | Expected result |
+|----------------------|----------|------------------------|-----------------|
+| `DueDateMustBeInTheFuture` | One tick before now | Discovery is in the past | Invalid |
+| `DueDateMustBeInTheFuture` | Exactly now | Discovery is in the past | Invalid |
+| `DueDateMustBeInTheFuture` | One tick after now | Discovery is in the past | Valid |
+| `DueDateMustNotPrecedeDiscovery` | One tick before discovery midnight | All three due dates are after the fixed current time | Invalid |
+| `DueDateMustNotPrecedeDiscovery` | Exactly discovery midnight | All three due dates are after the fixed current time | Valid |
+| `DueDateMustNotPrecedeDiscovery` | One tick after discovery midnight | All three due dates are after the fixed current time | Valid |
+
+Both methods remain in `FindingRulesTests`. The existing cases now use ticks
+instead of seconds to exercise the smallest representable `DateTime` difference;
+one missing case immediately after discovery midnight has been added. All dates
+are fixed UTC inputs, with no parsing, real clock, or additional test setup.
+
+Run just these cases from `backend`:
+
+    dotnet test Backend.slnx --filter "FullyQualifiedName~DueDateMustBeInTheFuture|FullyQualifiedName~DueDateMustNotPrecedeDiscovery"
+
+Compliance, permission decisions, and closing-reason validation are outside
+this part.
+
+### Black-box testing - Part 3: permission decisions
+
+Scope: `FindingPermissions.CanChange` and `FindingPermissions.CanSetStatus`.
+The agreed requirements allow analysts and PMs to change any finding (`PERM-01`),
+allow developers to change only their own assigned findings with a known user ID
+(`PERM-02`), and reject other or missing roles (`PERM-03`). Among eligible users,
+only PMs may accept risk (`PERM-04`).
+
+**Decision table for changing a finding:** IDs `1` and `2` represent different
+users; their actual numeric values do not matter.
+
+| Requirement | Role | User ID | Assignee | May change? |
+|-------------|------|---------|----------|-------------|
+| PERM-01 | Each of `analyst` and `pm` | `1` | Unassigned or `2` | Yes |
+| PERM-02 | `developer` | `1` | `1` | Yes |
+| PERM-02 | `developer` | `1` | `2` | No |
+| PERM-02 | `developer` | `1` | Unassigned | No |
+| PERM-02 | `developer` | Missing | `1` or unassigned | No |
+| PERM-03 | `auditor`, `pending`, missing, or unrecognized | `1` | `1` | No |
+
+These cases are implemented by `FindingChangeRulesTests.WhoMayChangeAFinding`.
+The existing theory now also checks an unassigned finding for a PM, a developer
+without a user ID on an assigned finding, and an unrecognized role. No new test
+class, helper, or framework is needed.
+
+**Decision table for the additional status restriction:** assume the user
+already meets the change-permission requirement.
+
+| Requirement | Role | Requested status | Passes status restriction? |
+|-------------|------|------------------|----------------------------|
+| PERM-04 | `pm` | `accepted risk` | Yes |
+| PERM-04 | Each of `analyst` and `developer` | `accepted risk` | No |
+| PERM-04 | Each of `analyst`, `developer`, and `pm` | Each of `new`, `triaged`, `in progress`, and `remediated` | Yes |
+
+The existing `OnlyPmsMayAcceptARisk` and `OtherStatusesDoNotRequirePmApproval`
+theories cover this table unchanged. `CanSetStatus` checks only the extra status
+restriction; a true result is not sufficient authorization on its own. These
+unit tests do not verify HTTP policies or database enforcement.
+
+Run just these permission cases from `backend`:
+
+    dotnet test Backend.slnx --filter "FullyQualifiedName~WhoMayChangeAFinding|FullyQualifiedName~OnlyPmsMayAcceptARisk|FullyQualifiedName~OtherStatusesDoNotRequirePmApproval"
+
+Compliance and closing-reason validation remain outside this part.
+
+### Black-box testing - Part 4: closing reasons and compliance
+
+This part completes the black-box design for the selected finding rules,
+reusing the existing test classes. It does not extend the current-user service
+tests or start white-box analysis.
+
+#### Closing-reason partitions and boundaries
+
+Scope: `StatusChangeRules.ReasonProblem`. A closing status requires a nonempty
+reason (`REASON-01`); a supplied reason can contain at most 500 characters
+(`REASON-02`), with no control characters except CR, LF, and tab (`REASON-03`).
+The input is already trimmed by the caller. Whitespace trimming and HTTP input
+handling are outside these tests.
+
+| Requirement | Input partition | Expected result |
+|-------------|-----------------|-----------------|
+| REASON-01 | Each closing status (`remediated`, `accepted risk`) with null or empty reason | Closing-reason error |
+| REASON-01 | Each closing status with ordinary nonempty text | No error |
+| REASON-01 | Each open status with null reason, or `triaged` with empty reason | No error |
+| REASON-01 | `in progress` with ordinary nonempty text | No error |
+| REASON-03 | Text containing CR, LF, or tab, tested separately | No error |
+| REASON-03 | Text containing ESC, NUL, or DEL | Control-character error |
+| REASON-02/03 | Optional reason for `triaged` that exceeds the limit or contains NUL | Corresponding validation error |
+
+`ReasonsAreValidatedForTheRequestedStatus` covers reason presence.
+`ReasonsAllowOnlyLineBreaksAndTabsAsControlCharacters` covers character
+partitions separately, so a failure has a clear cause. Error assertions check
+the exact returned message, not just whether some error occurred.
+
+**Boundary-value analysis:** `ReasonsHaveALimit` uses ordinary text with a
+closing status, keeping character validity satisfied.
+
+| Reason length | Expected result |
+|---------------|-----------------|
+| 1 | No error: the smallest nonempty reason |
+| 499 | No error: immediately below the upper limit |
+| 500 | No error: exactly at the upper limit |
+| 501 | Length error: immediately above the upper limit |
+
+The empty-reason cases in the presence theory cover length zero. The length
+theory also checks that an optional reason must still obey the 500-character
+limit.
+
+#### Compliance partitions and rounding
+
+Scope: `FindingRules.CompliancePercent`. Requirement `SLA-04` defines the
+percentage of on-track findings among open findings with due dates, rounded
+down to a whole percent. With no such findings, the result is null.
+
+| Partition | On track | Overdue | Expected percentage |
+|-----------|----------|---------|---------------------|
+| Nothing to measure | 0 | 0 | `null` |
+| All overdue, smallest nonzero total | 0 | 1 | 0 |
+| All on track, smallest nonzero total | 1 | 0 | 100 |
+| Exact mixed percentage | 3 | 1 | 75 |
+| Fraction below the rounding midpoint | 1 | 2 | 33 |
+| Fraction above the rounding midpoint | 2 | 1 | 66 |
+| Positive percentage below 1% | 1 | 199 | 0 |
+| Percentage below 100% with an overdue finding | 199 | 1 | 99 |
+
+These are covered by `ComplianceIsRoundedDown` and
+`ComplianceIsUnknownWithoutDueDates`. Expected values are explicit examples
+from the requirement, not computed using a copy of the production formula.
+Counts are nonnegative, and their sum fits in an `int`; invalid counts are
+outside the selected contract. These tests do not verify database aggregation
+or whether callers exclude closed findings and findings without due dates.
+
+Run both affected test classes from `backend`:
+
+    dotnet test Backend.slnx --filter "FullyQualifiedName~FindingChangeRulesTests|FullyQualifiedName~FindingRulesTests"
+
+### Black-box testing - Part 5: current-user service
+
+Scope: `CurrentUserService.GetCurrentUserAsync`. The agreed requirements demand
+an authenticated identity with nonempty issuer and subject (`USER-01`), allow
+optional profile claims with display-name fallback (`USER-02`), resolve the
+application user through the repository (`USER-03`), and reject inactive users
+or conflicting recognized roles (`USER-04`).
+
+**Equivalence partitioning and decision cases:**
+
+| Requirement | Input partition | Expected result |
+|-------------|-----------------|-----------------|
+| USER-01 | Unauthenticated identity, even with issuer and subject | `InvalidSessionException` |
+| USER-01 | Authenticated identity with either required claim missing or empty | `InvalidSessionException` |
+| USER-02 | Name and username both supplied | Display name uses name |
+| USER-02 | Name missing, empty, or whitespace; username supplied | Display name uses username |
+| USER-02 | Name missing; username missing, empty, or whitespace | Display name uses subject |
+| USER-02 | All optional profile claims missing | Login succeeds; raw username, name, and email remain null |
+| USER-03 | Valid identity resolved through the fake repository | Returned application ID, display name, and role match the expected user |
+| USER-03 | Same identity signs in again, including after role removal | Application ID stays the same; removed role becomes `pending` |
+| USER-04 | Two different recognized roles | `InvalidRoleAssignmentException` |
+| USER-04 | Inactive application user | `InactiveUserException` |
+
+Most cases already existed. `DisplayNameFallsBackWhenProfileTextIsMissingOrBlank`
+adds the five missing fallback examples, and
+`OptionalProfileClaimsAreNotRequired` now also checks the subject fallback.
+`MapsAuthenticatedOidcIdentity` already checks that a supplied name takes
+precedence over username, so no duplicate case is added.
+
+The service receives `IUserRepository`; the existing handwritten
+`TestUserRepository` replaces the database. Each test has its own fake, with no
+shared user state or new mocking framework. Repository-backed ID and role
+behavior is simulated: these tests do not establish real database persistence,
+token validation, or Keycloak interoperability.
+
+Run this class from `backend`:
+
+    dotnet test Backend.slnx --filter "FullyQualifiedName~CurrentUserServiceTests"
+
+### Requirements traceability
+
+This is the consolidated index for the agreed course-project requirements,
+not a claim that every application requirement is tested. The tables above
+describe how inputs were selected independently of the implementation.
+
+| Requirement | Test class | Test methods |
+|-------------|------------|--------------|
+| SLA-01: closed findings are never overdue | `FindingRulesTests` | `EveryFindingHasOneSlaState`, `OverdueMeansPastDueAndStillOpen` |
+| SLA-02: no deadline means no SLA target | `FindingRulesTests` | `EveryFindingHasOneSlaState`, `NoDueDateIsNeverOverdue` |
+| SLA-03: overdue strictly after the deadline | `FindingRulesTests` | `OverdueStartsOnlyAfterTheDeadline`, `OverdueMeansPastDueAndStillOpen` |
+| SLA-04: floored compliance percentage, null when unavailable | `FindingRulesTests` | `ComplianceIsRoundedDown`, `ComplianceIsUnknownWithoutDueDates` |
+| DATE-01: future due date, not before discovery midnight | `FindingRulesTests` | `DueDateMustBeInTheFuture`, `DueDateMustNotPrecedeDiscovery` |
+| PERM-01: analysts and PMs may change any finding | `FindingChangeRulesTests` | `WhoMayChangeAFinding` |
+| PERM-02: developers require a known ID matching the assignee | `FindingChangeRulesTests` | `WhoMayChangeAFinding` |
+| PERM-03: other or missing roles may not change findings | `FindingChangeRulesTests` | `WhoMayChangeAFinding` |
+| PERM-04: only otherwise eligible PMs may accept risk | `FindingChangeRulesTests` | `OnlyPmsMayAcceptARisk`, `OtherStatusesDoNotRequirePmApproval` |
+| REASON-01: closing requires nonempty reason | `FindingChangeRulesTests` | `ReasonsAreValidatedForTheRequestedStatus` |
+| REASON-02: at most 500 characters | `FindingChangeRulesTests` | `ReasonsHaveALimit` |
+| REASON-03: only CR, LF, and tab are allowed control characters | `FindingChangeRulesTests` | `ReasonsAllowOnlyLineBreaksAndTabsAsControlCharacters` |
+| USER-01: authentication and required identity claims | `CurrentUserServiceTests` | `RejectsMissingIdentityClaims`, `RejectsAnonymousPrincipalsEvenWithIdentityClaims`, `RejectsPrincipalsWithoutAnIdentity` |
+| USER-02: optional profile and display-name fallback | `CurrentUserServiceTests` | `MapsAuthenticatedOidcIdentity`, `OptionalProfileClaimsAreNotRequired`, `DisplayNameFallsBackWhenProfileTextIsMissingOrBlank` |
+| USER-03: repository-backed application identity | `CurrentUserServiceTests` | `MapsAuthenticatedOidcIdentity`, `RepeatedSignInKeepsTheSameApplicationId`, `RoleRemovalUpdatesTheSameApplicationUser` |
+| USER-04: inactive users and conflicting recognized roles denied | `CurrentUserServiceTests` | `InactiveUsersAreDenied`, `ConflictingRecognizedRolesAreRejected` |
+
+The selected black-box scope is now covered by explicit input partitions,
+boundary values, and permission decision tables. No white-box coverage claim
+is inferred from this mapping; that analysis is a separate step.
+
+### White-box testing: decisions and control flow
+
+Black-box cases were selected from the agreed requirements. White-box analysis
+now inspects the implementation to check which decisions those same cases
+exercise. The scope is four source files in `Service`: `FindingRules`,
+`FindingPermissions`, `StatusChangeRules`, and `CurrentUserService`.
+
+#### Decision-to-test mapping
+
+| Method | Decisions and paths exercised | Existing tests |
+|--------|------------------------------|----------------|
+| `GetSlaState` | Closed returns immediately; otherwise missing due date returns immediately; otherwise compare deadline and current time for overdue/on-track | `EveryFindingHasOneSlaState`, `OverdueStartsOnlyAfterTheDeadline` |
+| `IsOverdue` | Comparison with `Overdue` returns true for an expired open finding and false for other states | `OverdueMeansPastDueAndStillOpen`, `NoDueDateIsNeverOverdue` |
+| `CompliancePercent` | Zero total returns null; positive total calculates the floored percentage | `ComplianceIsUnknownWithoutDueDates`, `ComplianceIsRoundedDown` |
+| `IsValidDueDate` | First condition false skips discovery comparison; first true and second false rejects; both true accept | `DueDateMustBeInTheFuture`, `DueDateMustNotPrecedeDiscovery` |
+| `CanChange` | Analyst/PM allowed; developer without ID rejected; developer with matching/nonmatching assignee allowed/rejected; other roles rejected | `WhoMayChangeAFinding` |
+| `CanSetStatus` | Non-risk status needs no extra approval; accepted risk requires PM rather than analyst/developer | `OtherStatusesDoNotRequirePmApproval`, `OnlyPmsMayAcceptARisk` |
+| `ReasonProblem` | Missing text returns a closing error or null; otherwise excessive length returns an error; otherwise invalid control characters return an error; valid text returns null | `ReasonsAreValidatedForTheRequestedStatus`, `ReasonsHaveALimit`, `ReasonsAllowOnlyLineBreaksAndTabsAsControlCharacters` |
+| `GetCurrentUserAsync` | Reject missing/unauthenticated identity or missing required claims; choose name/username/subject; resolve role and repository user; reject inactive user or return active user | `RejectsPrincipalsWithoutAnIdentity`, `RejectsAnonymousPrincipalsEvenWithIdentityClaims`, `RejectsMissingIdentityClaims`, profile/fallback tests, `InactiveUsersAreDenied`, `MapsAuthenticatedOidcIdentity` |
+
+For example, `GetSlaState` has three ordered decisions and four terminal states:
+
+```mermaid
+flowchart TD
+    A{Closed status?} -->|Yes| B[Closed]
+    A -->|No| C{Due date missing?}
+    C -->|Yes| D[NoDueDate]
+    C -->|No| E{Deadline before now?}
+    E -->|Yes| F[Overdue]
+    E -->|No| G[OnTrack]
+```
+
+Order matters: a closed finding never reaches the deadline decision. For
+`IsValidDueDate`, the `&&` similarly skips the discovery comparison when the due
+date is not in the future. For `CanChange`, the developer ID check prevents two
+null IDs from being treated as an ownership match.
+
+`ReasonProblem` uses early returns. Its `Any` predicate stops scanning when a
+disallowed character is found; ordinary text reaches the end without a match.
+Separate CR, LF, and tab examples exercise each allowed-control exception.
+`ConflictingRecognizedRolesAreRejected` also checks the exception from the
+role-resolution call before the service reaches the repository.
+
+#### Coverage evidence
+
+Collect coverage with the existing Coverlet package, from `backend`:
 
     dotnet test Backend.slnx --collect:"XPlat Code Coverage"
 
-The collector writes `coverage.cobertura.xml` under `Api.Tests\TestResults`.
-Evaluate the selected rules and service, not whole-application coverage. Boundary
-and equivalence-class inputs and role/assignment combinations support black-box
-test design; inspecting decisions and coverage supports white-box test design.
+The collector writes `coverage.cobertura.xml` in a run-specific folder under
+`Api.Tests\TestResults`. Generated reports remain ignored by Git; the measured
+summary is recorded here rather than adding coverage tooling or generated files.
+
+On 2026-12-30, the initial run passed all 108 cases. All selected rules had full
+measured line and branch coverage, but the service's generated async method had
+25/26 branch outcomes covered (96.15%). Inspection identified the missing
+`principal.Identity` null path. `RejectsPrincipalsWithoutAnIdentity` adds one
+focused case asserting `InvalidSessionException`, rather than another test
+class or fixture.
+
+The final run passed all 109 cases and reported:
+
+| Source file | Covered executable lines | Covered branch outcomes | Line coverage | Branch coverage |
+|-------------|--------------------------|-------------------------|---------------|-----------------|
+| `Rules\FindingRules.cs` | 7/7 | 10/10 | 100% | 100% |
+| `Rules\FindingPermissions.cs` | 7/7 | 10/10 | 100% | 100% |
+| `Rules\StatusChangeRules.cs` | 9/9 | 14/14 | 100% | 100% |
+| `Services\CurrentUserService.cs` | 22/22 | 26/26 | 100% | 100% |
+
+The service totals include both its constructor and the generated async
+`<GetCurrentUserAsync>...` state-machine entry in the XML. Reading only the
+parent `CurrentUserService` entry would measure the constructor, not the method.
+Branch counts are Coverlet's instrumented outcomes, not a count of requirements
+or a guarantee of condition coverage, MC/DC, or all possible execution paths.
+The explicit decision mapping supplements these measurements.
+
+Coverage does not prove that assertions are correct, that the agreed
+requirements are complete, or that all combinations of inputs, cancellation,
+repository failures, and asynchronous scheduling are tested. The null-principal
+framework guard is not separately tested. This is coverage of the selected
+source files only, not the entire service assembly or application.
+
+### Test-scope limitations
 
 HTTP, database, frontend, attachment, audit, and DAST suites have been removed
 from this course-project baseline. This intentionally reduces regression coverage;
