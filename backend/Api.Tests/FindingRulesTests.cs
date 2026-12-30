@@ -10,6 +10,9 @@ public sealed class FindingRulesTests
     [InlineData(FindingStatuses.Remediated, -60, SlaState.Closed)]
     [InlineData(FindingStatuses.AcceptedRisk, -60, SlaState.Closed)]
     [InlineData(FindingStatuses.Remediated, null, SlaState.Closed)]
+    [InlineData(FindingStatuses.AcceptedRisk, null, SlaState.Closed)]
+    [InlineData(FindingStatuses.Remediated, 60, SlaState.Closed)]
+    [InlineData(FindingStatuses.AcceptedRisk, 60, SlaState.Closed)]
     [InlineData(FindingStatuses.New, null, SlaState.NoDueDate)]
     [InlineData(FindingStatuses.InProgress, null, SlaState.NoDueDate)]
     [InlineData(FindingStatuses.Triaged, -1, SlaState.Overdue)]
@@ -25,6 +28,7 @@ public sealed class FindingRulesTests
     }
 
     [Theory]
+    [InlineData(-1, SlaState.OnTrack)]
     [InlineData(0, SlaState.OnTrack)]
     [InlineData(1, SlaState.Overdue)]
     public void OverdueStartsOnlyAfterTheDeadline(int ticksAfterDeadline, SlaState expected)
