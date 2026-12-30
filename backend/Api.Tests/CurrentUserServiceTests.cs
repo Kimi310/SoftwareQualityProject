@@ -37,6 +37,28 @@ public sealed class CurrentUserServiceTests
         Assert.Null(user.Username);
         Assert.Null(user.Name);
         Assert.Null(user.Email);
+        Assert.Equal("subject", user.DisplayName);
+    }
+
+    [Theory]
+    [InlineData(null, "test", "test")]
+    [InlineData("", "test", "test")]
+    [InlineData("   ", "test", "test")]
+    [InlineData(null, "", "subject")]
+    [InlineData(null, "   ", "subject")]
+    public async Task DisplayNameFallsBackWhenProfileTextIsMissingOrBlank(
+        string? name, string username, string expectedDisplayName)
+    {
+        var claims = new List<Claim> { new("preferred_username", username) };
+        if (name is not null)
+        {
+            claims.Add(new Claim("name", name));
+        }
+        var principal = Principal(claims.ToArray());
+
+        var user = await _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        Assert.Equal(expectedDisplayName, user.DisplayName);
     }
 
     [Theory]
@@ -70,6 +92,16 @@ public sealed class CurrentUserServiceTests
             new Claim("iss", "https://identity.example.test"),
             new Claim("sub", "subject")
         ]));
+
+        Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
+
+        await Assert.ThrowsAsync<InvalidSessionException>(act);
+    }
+
+    [Fact]
+    public async Task RejectsPrincipalsWithoutAnIdentity()
+    {
+        var principal = new ClaimsPrincipal();
 
         Func<Task> act = () => _service.GetCurrentUserAsync(principal, CancellationToken.None);
 

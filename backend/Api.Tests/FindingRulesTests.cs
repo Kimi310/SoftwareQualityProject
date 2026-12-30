@@ -10,6 +10,9 @@ public sealed class FindingRulesTests
     [InlineData(FindingStatuses.Remediated, -60, SlaState.Closed)]
     [InlineData(FindingStatuses.AcceptedRisk, -60, SlaState.Closed)]
     [InlineData(FindingStatuses.Remediated, null, SlaState.Closed)]
+    [InlineData(FindingStatuses.AcceptedRisk, null, SlaState.Closed)]
+    [InlineData(FindingStatuses.Remediated, 60, SlaState.Closed)]
+    [InlineData(FindingStatuses.AcceptedRisk, 60, SlaState.Closed)]
     [InlineData(FindingStatuses.New, null, SlaState.NoDueDate)]
     [InlineData(FindingStatuses.InProgress, null, SlaState.NoDueDate)]
     [InlineData(FindingStatuses.Triaged, -1, SlaState.Overdue)]
@@ -25,6 +28,7 @@ public sealed class FindingRulesTests
     }
 
     [Theory]
+    [InlineData(-1, SlaState.OnTrack)]
     [InlineData(0, SlaState.OnTrack)]
     [InlineData(1, SlaState.Overdue)]
     public void OverdueStartsOnlyAfterTheDeadline(int ticksAfterDeadline, SlaState expected)
@@ -40,9 +44,11 @@ public sealed class FindingRulesTests
     [Theory]
     [InlineData(3, 1, 75)]
     [InlineData(199, 1, 99)]
+    [InlineData(1, 199, 0)]
     [InlineData(1, 2, 33)]
-    [InlineData(5, 0, 100)]
-    [InlineData(0, 4, 0)]
+    [InlineData(2, 1, 66)]
+    [InlineData(1, 0, 100)]
+    [InlineData(0, 1, 0)]
     public void ComplianceIsRoundedDown(int onTrack, int overdue, int expected)
     {
         var result = FindingRules.CompliancePercent(onTrack, overdue);
@@ -87,9 +93,9 @@ public sealed class FindingRulesTests
     [InlineData(1, true)]
     [InlineData(0, false)]
     [InlineData(-1, false)]
-    public void DueDateMustBeInTheFuture(int secondsFromNow, bool expected)
+    public void DueDateMustBeInTheFuture(int ticksFromNow, bool expected)
     {
-        var dueAt = Now.AddSeconds(secondsFromNow);
+        var dueAt = Now.AddTicks(ticksFromNow);
         var discoveryDate = new DateOnly(2026, 11, 1);
 
         var result = FindingRules.IsValidDueDate(dueAt, discoveryDate, Now);
@@ -100,11 +106,12 @@ public sealed class FindingRulesTests
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
-    public void DueDateMustNotPrecedeDiscovery(int secondsFromDiscovery, bool expected)
+    [InlineData(1, true)]
+    public void DueDateMustNotPrecedeDiscovery(int ticksFromDiscovery, bool expected)
     {
         var discoveryDate = new DateOnly(2027, 2, 1);
         var discoveryMidnight = new DateTime(2027, 2, 1, 0, 0, 0, DateTimeKind.Utc);
-        var dueAt = discoveryMidnight.AddSeconds(secondsFromDiscovery);
+        var dueAt = discoveryMidnight.AddTicks(ticksFromDiscovery);
 
         var result = FindingRules.IsValidDueDate(dueAt, discoveryDate, Now);
 
